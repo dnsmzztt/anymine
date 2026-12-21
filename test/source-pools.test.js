@@ -19,7 +19,8 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 const sc = 'streamingcommunity';
-const [primary, reserve] = require('../source-pools.json').streamingcommunity;
+const pools = require('../source-pools.json');
+const [primary, reserve] = pools.streamingcommunity;
 const manifest = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const unity = { status: 200, text: JSON.stringify({ data: [{ id: 2, slug: 'test', title: 'Test', variants: [] }] }) };
 const euro = { status: 200, text: '<title>Eurostreaming - Film e serie</title><a href="/film/uno">Uno</a><a href="/serie/due">Due</a>' };
@@ -39,7 +40,7 @@ test('mantiene distinti i due cataloghi HTML, blocchi e pagine generiche non att
   const registry = createDomainRegistry(async () => response);
   for (const [source, catalog, other] of [['streamingcommunity', community, euro], ['eurostreaming', euro, community]]) {
     assert.equal(registry.state[source].origin, null);
-    assert.deepEqual(registry.state[source].pool.map(r => r.origin), source === sc ? [primary, reserve] : [defaults[source]]);
+    assert.deepEqual(registry.state[source].pool.map(r => r.origin), pools[source]);
     for (response of [fail, other, { status: 200, text: '<title>Domain for sale</title>' },
       { status: 200, text: source === 'streamingcommunity' ? catalog.text.replace('data-page=', 'invalid=') :
         catalog.text.replaceAll('href="/', 'href="https://altro.test/') }]) {
@@ -61,13 +62,13 @@ test('mantiene distinti i due cataloghi HTML, blocchi e pagine generiche non att
   }
 });
 
-test('passa dal vecchio dominio automatico a evrstrmng.lat dopo la verifica e conserva le scelte manuali', async () => {
+test('passa dal vecchio dominio automatico al primo indirizzo attivo dopo la verifica e conserva le scelte manuali', async () => {
   const old = 'https://eurostream.beauty';
   const calls = [];
   const registry = createDomainRegistry(async url => { calls.push(url); return euro; }, { eurostreaming: old });
   assert.equal(registry.state.eurostreaming.origin, null);
-  assert.equal((await registry.check('eurostreaming')).origin, 'https://evrstrmng.lat');
-  assert.deepEqual(calls, ['https://evrstrmng.lat/']);
+  assert.equal((await registry.check('eurostreaming')).origin, defaults.eurostreaming);
+  assert.deepEqual(calls, [defaults.eurostreaming + '/']);
   const manual = createDomainRegistry(async () => euro, { eurostreaming: old, pools: { eurostreaming: { manual: [old] } } });
   assert.equal((await manual.check('eurostreaming')).origin, old);
   for (const candidate of ['https://evrstrmng.lat.example.com', 'https://evrstrmng.example']) {
@@ -297,6 +298,7 @@ test('condivide il GET iniziale e conserva solo serie da Eurostreaming, con perc
     { type: 'tv', title: "L'isola", year: 2024, detailPath: tv },
   ]);
   assert.equal(a.items[0].description, "Una storia d'amore.");
+  assert.equal(e.origin, defaults.eurostreaming);
   assert.deepEqual(e.items, [
     { type: 'tv', title: 'Stagioni', detailPath: '/serie/esempio' },
   ]);
@@ -347,6 +349,13 @@ test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo
     assert.equal((await fetch(base + source)).status, 400);
   }
   assert.equal((await fetch(base + 'eurostreaming', { method: 'POST' })).status, 404);
+  const post = (body, origin = new URL(base).origin) => fetch(new URL('/api/domains', base), {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await post({ action: 'monitor', sources: [sc] }, 'https://other.example')).status, 403);
+  assert.equal((await post({ action: 'monitor', sources: ['unity'] })).status, 400);
+  assert.deepEqual(await (await post({ action: 'monitor', sources: [sc] })).json(), { changed: true });
+  assert.deepEqual(await (await post({ action: 'monitor', sources: [sc] })).json(), { changed: false });
   const a = await (await fetch(base + 'streamingcommunity')).json();
   assert.equal(a.source, 'streamingcommunity');
   assert.equal(a.origin, primary);
@@ -401,11 +410,11 @@ test('un reset temporaneo consente una nuova verifica del catalogo, un rifiuto H
     assert.equal((await registry.catalog('streamingcommunity')).ok, false);
     now += 1000;
     assert.equal((await registry.catalog('streamingcommunity')).ok, false);
-    assert.equal(read.mock.callCount(), 2);
+    assert.deepEqual(read.mock.calls.map(call => call.arguments[0]), reset ? [primary + '/', reserve + '/', manifest] : [primary + '/', reserve + '/']);
     connected = true;
     now += 5000;
     assert.equal((await registry.catalog('streamingcommunity')).ok, reset);
-    assert.equal(read.mock.callCount(), reset ? 3 : 2);
+    assert.equal(read.mock.callCount(), reset ? 4 : 2);
   }
 });
 
@@ -493,7 +502,7 @@ test('evita cicli di redirect e pagine generiche, senza sostituire l’ultimo in
     assert.equal(state.ok, false);
     assert.equal(state.origin, primary);
     assert.deepEqual((await registry.catalog(sc)).items, []);
-    assert.deepEqual(calls, [primary + '/', reserve + '/']);
+    assert.deepEqual(calls, [primary + '/', reserve + '/', manifest]);
   }
 });
 
@@ -516,7 +525,7 @@ test('una riserva lenta non blocca la home e non annulla un passaggio successivo
   assert.equal(registry.state[sc].pool[0].ok, true);
 });
 
-test('le copertine ricevono solo le origini SC confermate e mai percorsi, domini scartati o altre fonti', async () => {
+test('le copertine ricevono solo le origini confermate dei due cataloghi, mai percorsi o domini scartati', async () => {
   const events = [];
   const registry = createDomainRegistry(async url => url === defaults.eurostreaming + '/' ? euro :
     url === primary + '/' || url === reserve + '/' ? community : fail);
@@ -528,7 +537,7 @@ test('le copertine ricevono solo le origini SC confermate e mai percorsi, domini
   await registry.failover(sc, primary, reserve + '/it/archive?search=private');
   unsubscribe();
   await registry.failover(sc, reserve);
-  assert.deepEqual(events, [primary, reserve]);
+  assert.deepEqual(events, [defaults.eurostreaming, primary, reserve]);
 });
 
 test('un vecchio dominio che inoltra a quello attivo non è segnalato come una copia autonoma', async () => {
@@ -538,4 +547,119 @@ test('un vecchio dominio che inoltra a quello attivo non è segnalato come una c
   assert.equal(state.origin, primary);
   assert.equal(state.pool.find(row => row.origin === reserve).redirectTo, primary);
   assert.equal(state.pool.find(row => row.origin === primary).redirectTo, undefined);
+});
+
+const euroId = 'eurostreaming';
+const nextEuro = 'https://evrstrmng.uno';
+const nextCommunity = 'https://streamingcommunityz.example';
+const listResponse = (eurostreaming = [nextEuro], streamingcommunity = [nextCommunity]) => ({
+  status: 200, text: JSON.stringify({ unity: [], saturn: [], eurostreaming, streamingcommunity }),
+});
+
+test('un elenco tardivo recupera la prima richiesta ad app aperta anche per la fonte facoltativa', { timeout: 2000 }, async () => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const calls = [];
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) { await waiting; return listResponse(); }
+    if (url === nextEuro + '/') return euro;
+    if (url === nextCommunity + '/') return community;
+    return { status: 503, text: '' };
+  });
+  const boot = registry.refresh({ background: true });
+  const first = registry.catalog(euroId);
+  const other = registry.catalog(sc);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.includes(defaults.eurostreaming + '/'));
+  assert.ok(!calls.includes(nextEuro + '/'));
+  release();
+  const [, tv, film] = await Promise.all([boot, first, other]);
+  assert.ok(tv.ok && film.ok);
+  assert.equal(registry.state[euroId].origin, nextEuro);
+  assert.equal(registry.state[sc].origin, nextCommunity);
+  assert.equal(calls.filter(url => url === manifest).length, 1);
+  assert.equal(calls.filter(url => url === nextEuro + '/').length, 1);
+});
+
+test('in caso di guasto entrambe le fonti condividono un solo aggiornamento e provano solo i nuovi candidati', async () => {
+  const calls = [];
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) return listResponse();
+    if (url === reserve + '/' || pools.eurostreaming.slice(1).includes(new URL(url).origin)) {
+      throw Object.assign(new Error('offline'), { code: 'ENOTFOUND' });
+    }
+    return [defaults.eurostreaming, nextEuro].includes(new URL(url).origin) ? euro : community;
+  });
+  await Promise.all([registry.check(euroId), registry.check(sc)]);
+  calls.length = 0;
+  const switches = await Promise.all([registry.failover(euroId, defaults.eurostreaming),
+    registry.failover(sc, primary), registry.failover(sc, primary)]);
+  assert.deepEqual(switches.map(row => row.origin), [nextEuro, nextCommunity, nextCommunity]);
+  assert.deepEqual(calls.sort(), [manifest, nextEuro + '/', reserve + '/', nextCommunity + '/',
+    ...pools.eurostreaming.slice(1).map(origin => origin + '/')].sort());
+  assert.equal((await registry.catalog(euroId)).items.length, 1);
+  assert.equal((await registry.catalog(sc)).items.length, 2);
+});
+
+test('un indirizzo Euro proposto verifica la home, non conserva parametri e resta valido dopo il riavvio', async () => {
+  const calls = [], saved = { pools: {} };
+  const registry = createDomainRegistry(async url => { calls.push(url); return euro; }, saved,
+    (key, origin, list) => { saved[key] = origin; saved.pools[key] = list; });
+  const current = defaults[euroId];
+  await registry.check(euroId);
+  for (const bad of [current + '/login/', 'https://evrstrmng.uno.evil.test/', 'http://evrstrmng.uno/', 'https://evrstrmng.uno/a b', 'https://user@evrstrmng.uno/']) {
+    assert.equal((await registry.failover(euroId, current, bad)).ok, false);
+  }
+  const status = await registry.failover(euroId, current, nextEuro + '/titolo/?q=privata');
+  assert.equal(status.origin, nextEuro);
+  assert.equal(status.pool.find(row => row.origin === current).redirectTo, nextEuro);
+  assert.deepEqual(calls, [current + '/', nextEuro + '/']);
+  assert.ok(!JSON.stringify(saved).includes('privata'));
+  assert.equal(createDomainRegistry(async () => euro, saved).state[euroId].origin, nextEuro);
+});
+
+test('il controllo periodico rispetta le fonti attive e la scelta manuale, e segnala soltanto i recuperi', async t => {
+  let now = Date.now(), connected = true;
+  t.mock.method(Date, 'now', () => now);
+  const calls = [];
+  const manual = 'https://evrstrmng.due';
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) return listResponse();
+    if (url === manual + '/' && !connected) return { status: 503, text: '' };
+    return euro;
+  });
+  await registry.check(euroId, { candidate: manual });
+  calls.length = 0;
+  await assert.rejects(registry.monitor(['__proto__']));
+  assert.deepEqual(await registry.monitor([]), { changed: false });
+  assert.deepEqual(calls, []);
+  now += 900000;
+  assert.deepEqual(await registry.monitor([euroId]), { changed: false });
+  assert.deepEqual(calls, [manifest, manual + '/']);
+  assert.equal(registry.state[euroId].origin, manual);
+  now += 900000;
+  connected = false;
+  assert.deepEqual(await registry.monitor([euroId]), { changed: true });
+  assert.equal(registry.state[euroId].origin, nextEuro);
+  assert.ok(registry.state[euroId].pool.some(row => row.origin === manual && row.manual));
+  assert.deepEqual(await registry.monitor([euroId]), { changed: false });
+  assert.ok(!calls.some(url => url.includes('streamingcommunity')));
+});
+
+test('il controllo manuale subito dopo quello di avvio include anche Eurostreaming', async () => {
+  const calls = [];
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) return listResponse([], []);
+    return url.startsWith(defaults[euroId]) ? euro : fail;
+  });
+  const boot = registry.refresh({ background: true });
+  const explicit = registry.refresh();
+  await Promise.all([boot, explicit]);
+  assert.equal(registry.state[euroId].ok, true);
+  assert.equal(calls.filter(url => url === defaults[euroId] + '/').length, 1);
+  assert.equal(calls.filter(url => url === manifest).length, 1);
 });

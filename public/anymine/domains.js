@@ -50,7 +50,7 @@
     <header>
       <div>
         <h2 id="any-domains-title">Fonti del catalogo</h2>
-        <p>Seleziona le fonti e verifica gli indirizzi</p>
+        <p>Controllo automatico · Film e Serie TV ogni 15 min · Anime ogni 4 ore</p>
       </div>
       <button type="button" data-action="refresh">${icon('refresh')} Aggiorna elenco</button>
       <button type="button" data-action="close" aria-label="Chiudi fonti">${icon('x')}</button>
@@ -113,7 +113,9 @@
   function notice() {
     const status = find('#any-domain-status');
     const pending = operation && (!operation.source || operation.source === selected);
-    const message = pending ? { text: operation.text } : notices.get(selected) || notices.get('all');
+    const offline = entries[selected]?.ok === false;
+    const message = pending ? { text: operation.text } : notices.get(selected) ||
+      (offline ? { kind: 'offline', text: 'Nessun catalogo raggiungibile. Verifica di nuovo o aggiungi un indirizzo.' } : notices.get('all'));
     status.dataset.kind = message?.kind || '';
     status.textContent = message?.text || '';
   }
@@ -134,7 +136,7 @@
     return `<div class="ad-address" data-index="${index}">
       <div class="ad-address-info">
         <div class="ad-host"><strong title="${origin}">${host}</strong>
-          ${active ? '<span>In uso</span>' : ''}</div>
+          ${active ? '<span>' + (entry.ok === false ? 'Ultimo usato' : 'In uso') + '</span>' : ''}</div>
         <small data-ok="${entry.ok}">${status}${when}</small>
       </div>
       <div class="ad-actions">${removing === entry.origin
@@ -212,7 +214,55 @@
     return result;
   }
 
-  // Il server verifica le fonti in autonomia. Qui leggiamo solo lo stato finché il pannello è aperto.
+  // Solo il renderer conosce le fonti attive per Film e Serie TV. Il controllo
+  // iniziale spetta al catalogo, poi basta un timer unico anche a pannello chiuso.
+  const interval = 15 * 60_000;
+  let nextCheck = Date.now() + interval;
+  let offline = window.navigator?.onLine === false;
+  let monitorTimer, monitoring = false, monitorRevision = 0;
+
+  function scheduleMonitor() {
+    clearTimeout(monitorTimer);
+    if (offline || monitoring || operation || !enabledSources().length) return;
+    monitorTimer = setTimeout(monitor, Math.max(0, nextCheck - Date.now()));
+  }
+
+  async function monitor() {
+    if (offline || monitoring || operation) return;
+    if (Date.now() < nextCheck) return scheduleMonitor();
+    const sources = enabledSources();
+    if (!sources.length) return;
+    const id = monitorRevision;
+    monitoring = true;
+    nextCheck = Date.now() + interval;
+    try {
+      const result = await request({ action: 'monitor', sources });
+      if (id === monitorRevision && result.changed === true) await window.anyCatalog.refresh();
+    } catch { /* Il controllo periodico non deve interrompere la visione. */ }
+    finally {
+      monitoring = false;
+      scheduleMonitor();
+    }
+  }
+
+  if (window.addEventListener) {
+    window.addEventListener('offline', () => {
+      offline = true;
+      monitorRevision++;
+      clearTimeout(monitorTimer);
+    });
+    window.addEventListener('online', () => {
+      if (offline) nextCheck = 0;
+      offline = false;
+      monitor();
+    });
+    window.addEventListener('focus', monitor);
+    window.addEventListener('pageshow', monitor);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) monitor(); });
+    scheduleMonitor();
+  }
+
+  // Il pannello legge lo stato senza avviare altri controlli di rete.
   async function read() {
     if (operation || loading) return;
     const id = ++revision;
@@ -239,6 +289,7 @@
     if (operation || loading) return;
     const { source } = body;
     revision++;
+    monitorRevision++;
     operation = { ...body, text };
     removing = null;
     if (source) notices.delete(source);
@@ -266,12 +317,16 @@
       notices.set(source || 'all', { text: message, kind: 'error' });
     } finally {
       operation = null;
+      if (body.action === 'refresh' && !failed) nextCheck = Date.now() + interval;
+      scheduleMonitor();
       render();
       if (failed && modal.open) read();
     }
   }
 
   function saveSelection(type) {
+    monitorRevision++;
+    scheduleMonitor();
     renderSelection();
     const warning = find('#any-playback-warning');
     try {

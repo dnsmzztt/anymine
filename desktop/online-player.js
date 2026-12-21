@@ -1,8 +1,9 @@
 'use strict';
 
 const { validDetail, parseTitle } = require('../preview-details');
-const { providerOrigin, canFailover } = require('../source-domains');
-const { normalize, identity } = require('../public/anymine/catalog-items');
+const { providerOrigin, redirectOrigin, canFailover } = require('../source-domains');
+const { normalize, identity, lookupTitle } = require('../public/anymine/catalog-items');
+const { plainText } = require('../catalog-parser');
 const { focusEmbed, controlVideo, sizeVideo, isolateSurface } = require('./media-surface');
 const community = 'streamingcommunity';
 const euro = 'eurostreaming';
@@ -17,26 +18,15 @@ function enabledProviders(type, setting) {
   return [...new Set(setting)].filter(id => supported.includes(id));
 }
 
-// Una Location propone solo un dominio. Non riutilizzare percorsi, parametri
-// o iframe del redirect per la navigazione della nuova sessione.
-function redirectOrigin(origin, location) {
-  if (typeof location !== 'string' || !location || location.length > 2048) return;
-  try {
-    const next = providerOrigin(community, new URL(location, origin).href, true);
-    if (next !== origin) return next;
-  } catch { /* Il registro non deve mai ricevere una destinazione estranea. */ }
-}
-
-async function alternativeOrigin(domains, origin, location) {
-  const active = domains.state[community];
-  const next = active?.origin !== origin ? active : await domains.failover?.(community, origin, location);
-  const verified = domains.state[community];
+async function alternativeOrigin(domains, source, origin, location) {
+  const active = domains.state[source];
+  const next = active?.origin !== origin ? active : await domains.failover?.(source, origin, location);
+  const verified = domains.state[source];
   if (!next?.ok || !verified?.ok || next.origin === origin || next.origin !== verified.origin) return;
-  return providerOrigin(community, next.origin);
+  return providerOrigin(source, next.origin);
 }
 
 function findTitle(item, candidates) {
-  const { lookupTitle } = require('../public/anymine/catalog-items');
   const title = normalize(lookupTitle(item));
   const matches = candidates.filter(other => other?.type === item.type && typeof other.title === 'string' &&
     normalize(lookupTitle(other)) === title);
@@ -51,7 +41,6 @@ function findTitle(item, candidates) {
 async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent: currentCard = () => true, signal } = {}) {
   if (!['film', 'tv'].includes(item?.type) || typeof item.title !== 'string' ||
       !item.title.trim() || item.title.length > 160) return { episodes: [], metadata: {} };
-  const { lookupTitle } = require('../public/anymine/catalog-items');
   const isCurrent = () => !signal?.aborted && currentCard();
   const providers = enabledProviders(item.type, item.enabledSources)
     .filter(source => item.type === 'film' || !item.source || item.source === source);
@@ -68,14 +57,12 @@ async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent
         try {
           const response = await read(origin + path,
             { source, method: 'GET', maxRedirects: 0, timeout, maxBytes: 2 * 1024 * 1024, signal });
-          if (source === community) {
-            if ([401, 403, 429, 451].includes(response.status)) denied = true;
-            if (canFailover(null, response.status)) outage = true;
-            if (redirects.has(response.status)) location ||= redirectOrigin(origin, response.headers?.location);
-          }
+          if ([401, 403, 429, 451].includes(response.status)) denied = true;
+          if (canFailover(null, response.status)) outage = true;
+          if (redirects.has(response.status)) location ||= redirectOrigin(source, origin, response.headers?.location);
           return response;
         } catch (error) {
-          if (source === community && canFailover(error)) outage = true;
+          if (canFailover(error)) outage = true;
           else denied = true;
           throw error;
         }
@@ -85,13 +72,16 @@ async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent
         if (!sameDomain()) return [];
         // Le pagine trasferite si ritrovano nel catalogo, senza seguire redirect.
         if (response.status !== 200) {
+          // Una migrazione di dominio passa dal registro. Una nuova ricerca
+          // serve solo se è cambiato il percorso sullo stesso catalogo.
+          if (location) return [];
           const moved = redirects.has(response.status) && (source === community || response.status !== 303);
           return moved || [404, 410].includes(response.status) ? null : [];
         }
         const detail = parseTitle(source, response.text, origin, path, item.type);
         if (year && detail.metadata.year && String(year) !== String(detail.metadata.year)) return null;
         details[source] = detail;
-        if (source === community) detailPaths[source] = path;
+        detailPaths[source] = path;
         const episodes = [...detail.episodes];
         if (source === community && item.type === 'tv' && detail.seasonPaths?.length) {
           // Una pagina per stagione. Non seguire link arbitrari e non trattenere
@@ -133,8 +123,8 @@ async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent
           location = undefined;
           const rows = sameDomain() && isCurrent() ? await loadOnce(path, year).catch(() => []) : [];
           if (!isCurrent()) return [];
-          if (source === community && !switched && !denied && (outage || location || !sameDomain())) {
-            const next = await alternativeOrigin(sources.domains, origin, location).catch(() => null);
+          if (!switched && !denied && (outage || location || !sameDomain())) {
+            const next = await alternativeOrigin(sources.domains, source, origin, location).catch(() => null);
             if (next && isCurrent()) {
               switched = true;
               origin = next;
@@ -159,16 +149,17 @@ async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent
     } catch { return []; }
   }));
   // La scheda già nota può fornire l'anno assente nei risultati WordPress.
-  // Una sola ricerca per fonte, senza rifare la richiesta allo stesso percorso.
+  // Una sola ricerca per fonte. Lo stesso percorso può essere tornato valido
+  // se il catalogo è passato a un altro dominio nel corso della ricerca.
   const year = item.year || details[community]?.metadata.year || details[euro]?.metadata.year;
   const lists = await Promise.all(pending.map(async result => {
     if (Array.isArray(result)) return result;
     const { source, original, load, sameDomain } = result;
-    if (!isCurrent() || (source !== community && !sameDomain())) return [];
+    if (!isCurrent()) return [];
     try {
       const batch = await sources.browse({ source, q: lookupTitle(item), type: item.type });
       const path = findTitle({ ...item, year }, batch.items);
-      if (path === original || !validDetail(source, path, item.type)) return [];
+      if ((path === original && sameDomain()) || !validDetail(source, path, item.type)) return [];
       return await load(path, year) || [];
     } catch { return []; }
   }));
@@ -193,12 +184,33 @@ async function resolveTitle(item, sources, read, { latestOnly = false, isCurrent
   }
   return {
     episodes: [...rows.values()].sort((a, b) => a.season - b.season || a.episode - b.episode),
-    metadata, detailPaths,
+    metadata, detailPaths, euroDetail: details[euro],
   };
 }
 
 async function resolveEpisodes(...args) {
   return (await resolveTitle(...args)).episodes;
+}
+
+// I link agli episodi di Eurostreaming sono esterni. Al cambio di dominio
+// conserviamo solo il collegamento già scelto e pretendiamo che la nuova
+// scheda identifichi lo stesso titolo e la stessa puntata senza ambiguità.
+function sameEuroEpisode(card, row, detail, html) {
+  const { item, euroDetail } = card;
+  const old = euroDetail?.episodes.find(ep => ep.season === row.season && ep.episode === row.episode);
+  if (!old || old.target !== row.targets[euro].target) return false;
+  const matches = detail.episodes.filter(ep => ep.target === old.target);
+  if (matches.length !== 1 || matches[0].season !== old.season || matches[0].episode !== old.episode ||
+      normalize(matches[0].title) !== normalize(old.title)) return false;
+  const heading = html.match(/<h1\b[^>]{0,512}>([\s\S]{1,512}?)<\/h1\s*>/i)?.[1] ||
+    html.match(/<title\b[^>]{0,512}>([^<>]{1,512})<\/title>/i)?.[1];
+  if (!heading) return false;
+  const label = normalize(plainText(heading.replace(/<[^<>]*>/g, ' '), 512))
+    .replace(/\s+(?:\||-)\s*eurostream(?:ing)?(?:\.[a-z]+)?$/, '').replace(/\s+streaming$/, '');
+  const dated = label.match(/^(.+?)\s+\(((?:19|20)\d{2})\)$/);
+  const years = [item.year, euroDetail.metadata.year, detail.metadata.year, dated?.[2]].filter(Boolean).map(String);
+  return new Set(years).size <= 1 &&
+    normalize(lookupTitle({ type: 'tv', title: dated?.[1] || label })) === normalize(lookupTitle(item));
 }
 
 function safePage(value, source, target) {
@@ -465,7 +477,7 @@ function attachOnline(win, origin, sources, read, downloads) {
       { signal, isCurrent: () => id === revision && !owner.isDestroyed() }));
     if (!result || id !== revision || owner.isDestroyed()) return null;
     const { episodes, metadata, detailPaths } = result;
-    card = { id, episodes, type: item?.type, item: { ...item, poster: metadata.poster || item?.poster,
+    card = { id, episodes, euroDetail: result.euroDetail, type: item?.type, item: { ...item, poster: metadata.poster || item?.poster,
       detailPaths: { ...item?.detailPaths, ...detailPaths } } };
     return { id, metadata, episodes: episodes.map(({ season, episode, title, targets }) =>
       ({ season, episode, title, sources: Object.keys(targets) })) };
@@ -518,8 +530,10 @@ function attachOnline(win, origin, sources, read, downloads) {
     const row = card.episodes.find(row => row.season === season && row.episode === episode);
     const destination = row?.targets[source];
     if (!destination || !safePage(destination.target, source, destination.target)) return false;
-    const changed = sources.domains.state[source]?.origin !== destination.origin;
-    if (changed && source !== community) return false;
+    const state = sources.domains.state[source];
+    const changed = state?.origin !== destination.origin;
+    if (changed && source === euro && (!state?.ok || !state.origin || card.type !== 'tv' ||
+        !validDetail(euro, card.item.detailPaths?.[euro], 'tv'))) return false;
     stop();
     const job = playback = { selection, row, card, bounds, switched: false, controller: new AbortController() };
     if (!changed) return openView(job, destination);
@@ -530,32 +544,42 @@ function attachOnline(win, origin, sources, read, downloads) {
   // La verifica può finire dopo Stop, una nuova scheda o la scelta di un'altra
   // puntata. In tal caso la vecchia operazione non deve ricreare alcuna vista.
   async function recover(job, location) {
-    const { id, attempt } = job.selection;
+    const { id, source, attempt } = job.selection;
     const current = () => job === playback && job.card === card && !owner.isDestroyed();
     if (!current() || job.switched) return;
     job.switched = true;
     detach();
     try {
-      const previous = job.row.targets[community];
-      const next = await alternativeOrigin(sources.domains, previous.origin, location);
+      const previous = job.row.targets[source];
+      // Per Eurostreaming si entra qui solo al Play, a migrazione già
+      // confermata. Non chiedere un nuovo cambio al registro o al lettore.
+      const next = source === euro ? providerOrigin(euro, sources.domains.state[euro].origin) :
+        await alternativeOrigin(sources.domains, source, previous.origin, location);
       if (!current()) return;
       const { type, detailPaths } = card.item;
-      const original = detailPaths[community];
-      if (next && validDetail(community, original, type)) {
+      const original = detailPaths[source];
+      if (next && validDetail(source, original, type)) {
         const base = original.replace(/\/season-\d+$/, '');
-        const bySeason = type === 'tv' && (job.row.season > 1 || original !== base);
+        const bySeason = source === community && type === 'tv' && (job.row.season > 1 || original !== base);
         const path = bySeason ? base + '/season-' + job.row.season : base;
-        const response = await read(next + path, { source: community, method: 'GET', maxRedirects: 0,
+        const response = await read(next + path, { source, method: 'GET', maxRedirects: 0,
           timeout: 8500, maxBytes: 2 * 1024 * 1024, signal: job.controller.signal });
         if (!current()) return;
-        const state = sources.domains.state[community];
+        const state = sources.domains.state[source];
         if (response.status === 200 && state?.ok && state.origin === next) {
-          const detail = parseTitle(community, response.text, next, path, type);
-          const match = detail.episodes.find(row => row.season === job.row.season && row.episode === job.row.episode);
-          const old = new URL(previous.target);
-          if (match && match.target === next + old.pathname + old.search && communityRoute(match.target, match.mediaId)) {
-            const destination = { target: match.target, mediaId: match.mediaId, origin: next };
-            job.row.targets[community] = destination;
+          const detail = parseTitle(source, response.text, next, path, type);
+          let destination;
+          if (source === euro) {
+            if (sameEuroEpisode(card, job.row, detail, response.text)) destination = { ...previous, origin: next };
+          } else {
+            const match = detail.episodes.find(row => row.season === job.row.season && row.episode === job.row.episode);
+            const old = new URL(previous.target);
+            if (match && match.target === next + old.pathname + old.search && communityRoute(match.target, match.mediaId)) {
+              destination = { target: match.target, mediaId: match.mediaId, origin: next };
+            }
+          }
+          if (destination) {
+            job.row.targets[source] = destination;
             if (openView(job, destination)) return;
           }
         }
@@ -637,7 +661,7 @@ function attachOnline(win, origin, sources, read, downloads) {
     for (const event of ['will-navigate', 'will-redirect']) {
       wc.on(event, e => {
         if (!maxStream && event === 'will-redirect' && (e.isMainFrame !== false || route.wrapper(e.frame?.url))) {
-          const location = redirectOrigin(destination.origin, e.url);
+          const location = redirectOrigin(community, destination.origin, e.url);
           if (location) {
             e.preventDefault();
             return retrySource(location);

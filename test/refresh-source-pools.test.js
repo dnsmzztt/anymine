@@ -85,3 +85,43 @@ test('il processo di scrittura ricontrolla i dati e non cambia chiavi, host inco
   }
   assert.deepEqual(updatedPools(pools, {}), pools);
 });
+
+function wordpress(origin, count = 2, canonical = origin) {
+  const posts = Array.from({ length: count }, (_, n) =>
+    '<li id="post-' + n + '" class="post type-post category-serie-tv-archive">' +
+    '<a href="' + origin + '/serie-' + n + '/" title="Serie ' + n + '"></a></li>').join('');
+  return ok('<title>euroStreaming</title><link rel="canonical" href="' + canonical + '/">' +
+    '<ul class="recent-posts">' + posts + '</ul>');
+}
+
+test('riconosce una nuova home WordPress e verifica due volte lo stesso archivio', async () => {
+  const original = 'https://eurostreaming.forum';
+  const next = 'https://eurostreaming.uno';
+  const active = { ...pools, [euro]: [original, series] };
+  const archive = next + '/category/serie-tv-archive/';
+  const calls = [];
+  const result = await discover(active, async url => {
+    if (url === from + '/') return main;
+    calls.push(url);
+    if (url === original + '/') return move(next);
+    if (url === next + '/' || url === archive) return wordpress(next);
+    throw new Error('Percorso inatteso');
+  }, pause, silent);
+  assert.deepEqual(result, { [euro]: next });
+  assert.deepEqual(calls, Array(2).fill([original + '/', next + '/', archive]).flat());
+  assert.deepEqual(updatedPools(active, result)[euro], [next, original]);
+});
+
+test('la scoperta del formato non accetta un solo articolo, un altro dominio o una home non canonica', async () => {
+  const next = 'https://eurostreaming.due';
+  for (const response of [wordpress(next, 1), wordpress(next, 2, series), wordpress(series, 2, next)]) {
+    const calls = [];
+    const result = await discover(pools, async url => {
+      if (url === from + '/') return main;
+      calls.push(url);
+      return url === series + '/' ? move(next) : response;
+    }, pause, silent);
+    assert.deepEqual(result, {});
+    assert.deepEqual(calls, [series + '/', next + '/']);
+  }
+});

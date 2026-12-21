@@ -31,8 +31,7 @@ function client(handler = () => new Response('ok')) {
 
 test('il dominio attuale usa solo il modulo GET e i percorsi pubblici di Eurostreaming', async () => {
   const { read, calls } = client();
-  const base = defaults.eurostreaming;
-  assert.equal(base, 'https://evrstrmng.lat');
+  const base = 'https://eurostreaming.forum';
   for (const path of ['/', '/page/2/', '/?s=Breaking+Bad', '/page/2/?s=Breaking+Bad',
     '/category/serie-tv-archive/', '/category/serie-tv-archive/page/3/', '/breaking-bad-36/']) {
     await read(base + path);
@@ -41,7 +40,7 @@ test('il dominio attuale usa solo il modulo GET e i percorsi pubblici di Eurostr
   for (const path of ['/?s=x&s=y', '/?s=', '/?redirect=x', '/?s=x%00', '/wp-admin/', '/slug/?s=x', '/page/0/']) {
     await assert.rejects(read(base + path));
   }
-  await assert.rejects(read(base + '/search-route', { method: 'POST', body: JSON.stringify({ ...search, host: 'evrstrmng.lat' }) }));
+  await assert.rejects(read(base + '/search-route', { method: 'POST', body: JSON.stringify({ ...search, host: new URL(base).hostname }) }));
   assert.equal(calls.length, 7);
 });
 
@@ -186,4 +185,15 @@ test('un reset di rete consente un solo nuovo GET entro la scadenza iniziale', a
   assert.equal(calls.length, 4);
   await assert.rejects(read(euro + '/search-route', { method: 'POST', body: JSON.stringify(search) }), /CONNECTION_RESET/);
   assert.equal(calls.length, 5);
+});
+
+test('un nuovo suffisso di Eurostreaming conserva i percorsi WordPress e i limiti originali', async () => {
+  const { read, calls } = client();
+  const base = 'https://evrstrmng.uno';
+  await read(base + '/?s=Titolo');
+  await read(base + '/titolo-2025/');
+  await assert.rejects(read(base + '/wp-admin/'));
+  await assert.rejects(read(base + '/search-route', { method: 'POST', body: JSON.stringify({ ...search, host: 'evrstrmng.uno' }) }));
+  await assert.rejects(read('https://evrstrmng.uno.other.net/'));
+  assert.equal(calls.length, 2);
 });

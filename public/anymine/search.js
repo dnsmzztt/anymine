@@ -53,7 +53,7 @@
 
     if (pending.length) message('Ricerca su ' + names(pending) + '…');
     if (failed.length) {
-      message(names(failed) + (failed.length === 1 ? ' non disponibile.' : ' non disponibili.'), true);
+      message('Ricerca online non disponibile su ' + names(failed) + '.', true);
       if (!pending.length) button('retry', failed);
     }
     if (pending.length && session.action) button(session.action.name, pending);

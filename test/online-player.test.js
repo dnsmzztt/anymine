@@ -135,7 +135,7 @@ test('non pubblica righe ricevute dopo un cambio di dominio o da una fonte non v
   const f = fixture();
   f.state[sc].origin = 'https://example.org';
   f.pages[euro] = () => {
-    f.state[euro].origin = 'https://www.evrstrmng.lat';
+    f.state[euro] = { ok: false, origin: 'https://www.evrstrmng.lat' };
     return { status: 200, text: euroPage };
   };
   assert.deepEqual(await f.resolve(tv), []);
@@ -534,13 +534,15 @@ test('un film migrato senza percorso non passa a un remake se la ricerca non esp
   assert.equal((await f.resolve({ ...film, detailPaths: {} })).length, 1);
 });
 
+const manifest = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const alternate = 'https://streamingcommunityz.ing';
+const euroAlternate = 'https://www.evrstrmng.lat';
 function switching() {
   const f = fixture();
   f.changes = [];
   f.sources.domains.failover = async (source, origin, location) => {
     f.changes.push({ source, origin, location });
-    return f.state[sc] = { ok: true, origin: alternate };
+    return f.state[source] = { ok: true, origin: source === sc ? alternate : euroAlternate };
   };
   return f;
 }
@@ -577,10 +579,108 @@ test('nessun cambio per rifiuto, annullamento, risposta non valida o redirect es
     assert.deepEqual(f.changes, []);
     assert.equal(f.requests.length, 1);
   }
+});
+
+test('Eurostreaming rilegge una volta la scheda sul dominio verificato, senza seguire percorsi estranei', async () => {
+  for (const failure of [Object.assign(new Error(), { code: 'ENOTFOUND' }), new Error('net::ERR_CONNECTION_RESET'),
+    { status: 503 }, { status: 302, headers: { location: euroAlternate + '/altro?test=1' } },
+    { status: 303, headers: { location: '//www.evrstrmng.lat/nuovo/' } }]) {
+    const f = switching();
+    f.pages[euro] = url => {
+      if (url === euroAlternate + euroPath) return { status: 200, text: euroPage };
+      if (failure instanceof Error) throw failure;
+      return failure;
+    };
+    const rows = await f.resolve({ ...tv, enabledSources: [euro] });
+    assert.deepEqual(f.requests.map(r => r.url), [origins[euro] + euroPath, euroAlternate + euroPath]);
+    assert.deepEqual(f.checks, [euro]);
+    assert.deepEqual(f.changes, [{ source: euro, origin: origins[euro], location: failure.headers ? euroAlternate : undefined }]);
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every(row => row.targets[euro].origin === euroAlternate));
+    assert.deepEqual(f.queries, []);
+  }
+});
+
+test('Eurostreaming non tenta altri domini per rifiuti, risposte vuote, annullamenti o redirect estranei', async () => {
+  for (const failure of [401, 403, 429, 451, 200, 'ABORT_ERR', 'errore di formato',
+    { location: 'https://other.invalid/' }, { location: origins[sc] }, { location: 'http://www.evrstrmng.lat/' },
+    { location: '/nuovo-percorso/' }, { location: 'https://utente@www.evrstrmng.lat/' }]) {
+    const f = switching();
+    f.pages[euro] = () => {
+      if (typeof failure === 'string') throw Object.assign(new Error(failure), { code: failure });
+      return { status: failure.location ? 302 : failure, headers: failure, text: '' };
+    };
+    assert.deepEqual(await f.resolve({ ...tv, enabledSources: [euro] }), []);
+    assert.deepEqual(f.changes, []);
+    assert.deepEqual(f.requests.map(row => row.url), [origins[euro] + euroPath]);
+    assert.ok(f.queries.every(query => query.source === euro));
+  }
+});
+
+test('le novità Eurostreaming rispettano i cambi di dominio concorrenti e gli annullamenti', async () => {
+  const item = { ...tv, enabledSources: [euro] };
   const f = switching();
-  f.pages[euro] = () => ({ status: 503 });
-  assert.deepEqual(await f.resolve({ ...tv, source: euro }), []);
-  assert.deepEqual(f.changes, []);
+  f.pages[euro] = url => url.startsWith(euroAlternate) ? { status: 200, text: euroPage } : { status: 502 };
+  assert.deepEqual(await f.latest(item), { season: 2, episode: 1 });
+  assert.equal(f.changes.length, 1);
+  const concurrent = switching();
+  concurrent.pages[euro] = url => {
+    concurrent.state[euro].origin = euroAlternate;
+    return { status: 200, text: url.startsWith(euroAlternate) ? euroPage : euroPage.replace('2x01', '8x01') };
+  };
+  assert.deepEqual(await concurrent.latest(item), { season: 2, episode: 1 });
+  assert.deepEqual(concurrent.changes, []);
+  assert.deepEqual(concurrent.requests.map(row => row.url), [origins[euro] + euroPath, euroAlternate + euroPath]);
+  const cancelled = switching();
+  const controller = new AbortController();
+  cancelled.pages[euro] = () => ({ status: 502 });
+  cancelled.sources.domains.failover = async () => {
+    controller.abort();
+    return cancelled.state[euro] = { ok: true, origin: euroAlternate };
+  };
+  assert.equal(await latestEpisode(item, cancelled.sources, cancelled.read, controller.signal), null);
+  assert.equal(cancelled.requests.length, 1);
+});
+
+test('un aggiornamento del catalogo Eurostreaming durante la ricerca usa solo la nuova scheda', async () => {
+  for (const knownPath of [true, false]) {
+    const f = switching();
+    f.sources.browse = async () => {
+      f.state[euro].origin = euroAlternate;
+      return { items: [{ ...tv, detailPath: euroPath }] };
+    };
+    f.pages[euro] = url => url.startsWith(euroAlternate) ? { status: 200, text: euroPage } : { status: 404 };
+    const rows = await f.resolve({ ...tv, detailPaths: knownPath ? tv.detailPaths : {}, enabledSources: [euro] });
+    assert.equal(rows.length, 2);
+    const expected = knownPath ? [origins[euro] + euroPath, euroAlternate + euroPath] : [euroAlternate + euroPath];
+    assert.deepEqual(f.requests.map(row => row.url), expected);
+    assert.deepEqual(f.changes, []);
+  }
+});
+
+test('la scheda Eurostreaming usa il nuovo suffisso soltanto dopo averne riconosciuto il catalogo', async () => {
+  const { createDomainRegistry } = require('../source-domains');
+  const next = 'https://evrstrmng.uno';
+  const home = '<title>Eurostreaming</title>' + [1, 2].map(n =>
+    '<li id="post-' + n + '" class="type-post category-serie-tv"><a href="/serie-' + n + '/" title="Serie ' + n + '"></a></li>').join('');
+  for (const valid of [true, false]) {
+    const calls = [];
+    const read = async url => {
+      if (url === manifest) return { status: 404 };
+      calls.push(url);
+      if (url === origins[euro] + euroPath) return { status: 301, headers: { location: next + '/altro?test=1' } };
+      if (url === next + euroPath) return { status: 200, text: euroPage };
+      return { status: 200, text: valid || url === origins[euro] + '/' ? home : '<title>Altro</title>' };
+    };
+    const domains = createDomainRegistry(read, { [euro]: origins[euro] });
+    const rows = await resolveEpisodes({ ...tv, enabledSources: [euro] }, { domains, browse: async () => ({ items: [] }) }, read);
+    const expected = [origins[euro] + '/', origins[euro] + euroPath, next + '/'];
+    if (valid) expected.push(next + euroPath);
+    else expected.push(...require('../source-pools.json')[euro].filter(url => url !== origins[euro]).map(url => url + '/'));
+    assert.deepEqual(calls, expected);
+    assert.equal(rows.length, valid ? 2 : 0);
+    assert.ok(rows.every(row => row.targets[euro].origin === next));
+  }
 });
 
 test('se cambia il dominio durante ricerca o caricamento ripete solo la lettura necessaria', async () => {
@@ -612,6 +712,7 @@ test('il registro verifica la nuova home prima di ripetere la scheda originale',
   for (const valid of [true, false]) {
     const calls = [];
     const read = async url => {
+      if (url === manifest) return { status: 404 };
       calls.push(url);
       if (url === origins[sc] + filmPath) return { status: 302, headers: { location: alternate + '/altro?test=1' } };
       if (url === alternate + filmPath) return { status: 200, text: filmPage };
@@ -701,6 +802,90 @@ test('al Play su un dominio già cambiato convalida la stessa scheda, puntata e 
   }
 });
 
+const movedEuroPage = '<h1>Il porto (Serie TV)</h1>' + euroPage;
+const euroSelection = { id: 1, source: euro, season: 2, episode: 1, attempt: 1, enabledSources: [euro] };
+
+test('al Play Eurostreaming verifica il nuovo catalogo e conserva solo il collegamento della stessa puntata', async () => {
+  const titlePage = '<title>Il porto (2020) streaming - Eurostreaming</title>' +
+    '<div class="entry-content"><p>Serie del 2020.</p>' + euroPage + '</div>';
+  for (const html of [movedEuroPage, titlePage]) {
+    const f = await playerFixture({ ...tv, enabledSources: [euro] });
+    f.state[euro].origin = euroAlternate;
+    f.pages[euro] = html;
+    assert.equal(f.call('play', euroSelection), true);
+    await flushPlayer();
+    assert.deepEqual(f.requests.map(row => row.url), [origins[euro] + euroPath, euroAlternate + euroPath]);
+    assert.equal(f.requests[1].options.maxRedirects, 0);
+    assert.deepEqual(f.changes, []);
+    assert.deepEqual(f.queries, []);
+    assert.equal(f.views.length, 1);
+    assert.equal(f.views[0].url, 'https://uprot.net/msf/ABC2');
+    assert.equal(f.events.length, 0);
+    f.state[euro].origin = origins[euro];
+    await flushPlayer();
+    assert.equal(f.views[0].closed, undefined);
+    assert.equal(f.requests.length, 2);
+    f.call('stop');
+  }
+});
+
+test('se la nuova scheda Eurostreaming è ambigua o non disponibile il Play non apre il lettore', async () => {
+  const unrelated = '<link rel="canonical" href="' + euroAlternate + '/altra/">';
+  for (const response of [euroPage, movedEuroPage.replace('Il porto', 'Altra serie'),
+    movedEuroPage.replace('(Serie TV)', '(1999)'), movedEuroPage.replace('Le vele', 'Altro episodio'),
+    movedEuroPage.replace('2x01', '2x02'), movedEuroPage.replace('ABC2', 'ABC9'),
+    movedEuroPage.replace('ABC1', 'ABC2'), unrelated + movedEuroPage, { status: 503 },
+    { status: 301, headers: { location: origins[euro] + euroPath } }]) {
+    const f = await playerFixture({ ...tv, enabledSources: [euro] });
+    f.state[euro].origin = euroAlternate;
+    f.pages[euro] = typeof response === 'string' ? response : () => response;
+    assert.equal(f.call('play', euroSelection), true);
+    await flushPlayer();
+    assert.equal(f.views.length, 0);
+    assert.equal(f.events.length, 1);
+    assert.equal(f.events[0].kind, 'failed');
+    assert.equal(f.requests.length, 2);
+    assert.deepEqual(f.changes, []);
+    assert.deepEqual(f.queries, []);
+  }
+});
+
+test('il Play Eurostreaming non usa un dominio non verificato o una selezione disattivata', async () => {
+  const f = await playerFixture({ ...tv, enabledSources: [euro] });
+  f.state[euro] = { ok: false, origin: euroAlternate };
+  assert.equal(f.call('play', euroSelection), false);
+  f.state[euro].ok = true;
+  assert.equal(f.call('play', { ...euroSelection, enabledSources: [sc] }), false);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.views.length, 0);
+});
+
+test('stop, cambio fonte, scheda, puntata o dominio annullano il vecchio Play Eurostreaming', async () => {
+  for (const action of ['stop', 'off', 'details', 'episode', 'domain']) {
+    const f = await playerFixture({ ...tv, enabledSources: [euro] });
+    f.state[euro].origin = euroAlternate;
+    let release;
+    f.pages[euro] = () => new Promise(resolve => { release = resolve; });
+    assert.equal(f.call('play', euroSelection), true);
+    await flushPlayer();
+    const pending = f.requests.at(-1);
+    assert.equal(pending.url, euroAlternate + euroPath);
+    f.pages[euro] = movedEuroPage;
+    if (action === 'off') f.call('stop', { sourceType: 'tv', enabledSources: [sc] });
+    if (action === 'stop') f.call('stop');
+    if (action === 'details') await f.call('details', { ...tv, enabledSources: [sc] });
+    if (action === 'episode') f.call('play', { ...euroSelection, season: 1, attempt: 2 });
+    if (action === 'domain') f.state[euro].origin = origins[euro];
+    else assert.equal(pending.options.signal.aborted, true);
+    release({ status: 200, text: movedEuroPage });
+    await flushPlayer();
+    assert.equal(f.events.length, action === 'domain' ? 1 : 0);
+    assert.equal(f.views.length, action === 'episode' ? 1 : 0);
+    if (action === 'episode') assert.equal(f.views[0].url, 'https://uprot.net/msf/ABC1');
+    assert.deepEqual(f.changes, []);
+  }
+});
+
 test('guasti della pagina o del suo iframe recuperano la selezione, mai più di una volta', async () => {
   for (const kind of ['network', 'wrapper', 'timeout', 'redirect']) {
     const f = await playerFixture();
@@ -787,7 +972,8 @@ test('la lista delle fonti abilitate prevale sui percorsi salvati, anche in caso
     assert.deepEqual(f.checks, [source, source]);
     assert.ok(f.requests.every(request => request.via === source));
     assert.deepEqual(f.queries, []);
-    if (source === euro) assert.deepEqual(f.changes, []);
+    assert.deepEqual(f.changes, [{ source, origin: origins[source], location: undefined }]);
+    assert.equal(f.requests.length, 3);
   }
   const both = fixture();
   const result = await both.resolve({ ...tv, enabledSources: [sc, euro] });

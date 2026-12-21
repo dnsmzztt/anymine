@@ -106,8 +106,9 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') {
         return sendJson(res, 403, { error: 'Verifica disponibile da AnyMine.' });
       }
-      const { source, candidate, action = 'check' } = await readBody(req, 2048);
+      const { source, candidate, action = 'check', sources: active } = await readBody(req, 2048);
       try {
+        if (action === 'monitor' && desktopCatalog()) return sendJson(res, 200, await sources.domains.monitor(active));
         if (action === 'refresh') return sendJson(res, 200, await sources.domains.refresh());
         if (action === 'remove') return sendJson(res, 200, await sources.domains.remove(source, candidate));
         if (action !== 'check') return sendJson(res, 400, { error: 'Azione non riconosciuta.' });

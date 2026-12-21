@@ -368,7 +368,7 @@ test('il dominio di riserva conserva pagina e filtri e gestisce anche le vetrine
   }
 });
 
-test('nessun cambio di dominio per annullamenti, rifiuti, redirect, errori locali, Eurostreaming o pagine vuote', async () => {
+test('nessun cambio di dominio per annullamenti, rifiuti, redirect non validi, errori locali o pagine vuote', async () => {
   for (const failure of [
     Object.assign(new Error(), { name: 'AbortError' }), Object.assign(new Error(), { code: 'ABORT_ERR' }),
     new Error('net::ERR_ABORTED'), new Error('parametri non validi'),
@@ -384,11 +384,11 @@ test('nessun cambio di dominio per annullamenti, rifiuti, redirect, errori local
     [{ source: community, type: 'tv', page: 3 }, archive([], 120)],
     [{ source: community, type: 'film', section: 'featured' },
       markup('Home/Movies', { sliders: [{ name: 'latest', titles: [] }] })],
-    [{ source: euro, type: 'tv', q: 'La gabbia' }, { status: 503 }],
+    [{ source: euro, type: 'tv', q: 'La gabbia' }, response('<ul class="recent-posts"></ul>')],
   ]) {
     const { browse, calls, switches } = poolFixture(data, archive([sample]));
     const result = await browse(options);
-    assert.equal(result.ok, options.source === community);
+    assert.equal(result.ok, true);
     assert.deepEqual(result.items, []);
     assert.deepEqual(switches, []);
     assert.equal(calls.length, 1);
@@ -471,4 +471,82 @@ test('un cambio verificato durante la GET scarta la risposta tardiva e aggiorna 
       assert.equal(response.items[0].poster, 'https://cdn.streamingcommunityz.ing/images/abc.webp');
     }
   }
+});
+
+test('Eurostreaming ripete la ricerca e la pagina sul dominio verificato dopo guasti o redirect HTTPS', async () => {
+  const alternate = 'https://www.evrstrmng.lat';
+  const location = alternate + '/altro/?s=altra+ricerca';
+  const page = response('<ul class="recent-posts"><li id="post-123" class="post type-post category-serie-tv-archive">' +
+    '<a href="/breaking-bad-36/" title="Breaking Bad">Breaking Bad</a></li></ul>');
+  for (const failure of [
+    Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }), new Error('net::ERR_CONNECTION_RESET'),
+    { status: 503 }, { status: 301, headers: { location } }, { status: 308, headers: { location } },
+  ]) {
+    const { browse, calls, switches } = poolFixture(failure, page, { ok: true, origin: alternate });
+    const result = await browse({ source: euro, type: 'tv', q: 'Breaking Bad', page: 2 });
+    assert.deepEqual(result, { source: euro, page: 2, ok: true, origin: alternate, hasMore: false,
+      items: [{ type: 'tv', title: 'Breaking Bad', detailPath: '/breaking-bad-36/' }] });
+    assert.deepEqual(switches, [{ source: euro, origin: defaults[euro], ...(failure.headers && { location }) }]);
+    assert.deepEqual(calls.map(c => c.url), [defaults[euro], alternate].map(base => base + '/page/2/?s=Breaking+Bad'));
+    assert.ok(calls.every(c => c.opts.maxRedirects === 0 && c.opts.source === euro));
+  }
+});
+
+test('Eurostreaming ricrea il modulo per la versione del sito presente sul nuovo indirizzo', async () => {
+  const { browse, calls } = poolFixture({ status: 502 },
+    response({ data: [{ type: 'serie', title: 'La gabbia', slug: 'la-gabbia' }] }), { ok: true, origin: oldEuro });
+  const result = await browse({ source: euro, type: 'tv', q: 'La gabbia' });
+  assert.equal(result.items[0].detailPath, '/serie/la-gabbia');
+  assert.deepEqual(calls.map(c => c.url), [defaults[euro] + '/?s=La+gabbia', oldEuro + '/search-route']);
+  assert.equal(calls[1].opts.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].opts.body), { host: new URL(oldEuro).hostname, locale: 'it', searchTerm: 'La gabbia' });
+});
+
+test('Eurostreaming non tenta cambi per rifiuti, risposte non valide, annullamenti o redirect estranei', async () => {
+  for (const failure of [
+    ...[401, 403, 404, 429, 451].map(status => ({ status })),
+    ...['/pagina', defaults[euro] + '/pagina', 'http://www.evrstrmng.lat/', defaults[community],
+      'https://evrstrmng.lat.example/', 'https://example@www.evrstrmng.lat/'].map(location => ({ status: 302, headers: { location } })),
+    Object.assign(new Error(), { name: 'AbortError' }), response('Nessun catalogo'), response(' '.repeat(2 * 1024 * 1024 + 1)),
+  ]) {
+    const { browse, calls, switches } = poolFixture(failure, response(''), { ok: true, origin: oldEuro });
+    assert.equal((await browse({ source: euro, type: 'tv', section: 'novita' })).ok, false);
+    assert.deepEqual(switches, []);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('Eurostreaming richiede una riserva valida della stessa fonte e non tenta un terzo dominio', async () => {
+  for (const next of [null, { ok: false, origin: oldEuro }, { ok: true, origin: defaults[euro] },
+    { ok: true, origin: defaults[community] }, { ok: true, origin: oldEuro }]) {
+    const { browse, calls, switches } = poolFixture({ status: 503 }, { status: 503 }, next);
+    const result = await browse({ source: euro, type: 'tv', section: 'novita' });
+    assert.equal(result.ok, false);
+    assert.equal(switches.length, 1);
+    assert.equal(calls.length, next?.ok && next.origin === oldEuro ? 2 : 1);
+    if (calls.length === 2) assert.equal(calls[1].url, oldEuro + '/novita');
+  }
+});
+
+test('da un vecchio indirizzo irraggiungibile a .forum, poi a un nuovo suffisso WordPress', async () => {
+  const { createDomainRegistry } = require('../source-domains');
+  const first = 'https://evrstrmng.lat', forum = 'https://eurostreaming.forum', next = 'https://eurostreaming.tre';
+  const home = origin => '<title>euroStreaming</title><link rel="canonical" href="' + origin + '/">' +
+    '<ul class="recent-posts">' + [1, 2].map(n => '<li id="post-' + n + '" class="type-post category-serie-tv">' +
+      '<a href="/serie-' + n + '/" title="Serie ' + n + '"><img src="/wp-content/uploads/2025/06/Foto.jpg"></a></li>').join('') + '</ul>';
+  const calls = [];
+  const read = async url => {
+    calls.push(url);
+    if (url === first + '/') throw Object.assign(new Error('offline'), { code: 'ECONNRESET' });
+    if (url === forum + '/?s=Serie') return { status: 301, headers: { location: next + '/?s=altro' } };
+    return response(home(new URL(url).origin));
+  };
+  const domains = createDomainRegistry(read, { [euro]: first, pools: { [euro]: { remote: [forum] } } });
+  assert.equal((await domains.check(euro)).origin, forum);
+  const browse = createBrowse({ domains, parse, read });
+  const result = await browse({ source: euro, type: 'tv', q: 'Serie' });
+  assert.equal(result.origin, next);
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].poster, next + '/wp-content/uploads/2025/06/Foto.jpg');
+  assert.deepEqual(calls, [first + '/', forum + '/', forum + '/?s=Serie', next + '/', next + '/?s=Serie']);
 });

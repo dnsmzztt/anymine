@@ -33,13 +33,13 @@ function plainText(value, limit) {
   return /[<>]|(?:https?:\/\/|javascript:|data:)/i.test(clean) ? '' : clean.slice(0, limit);
 }
 
-function posterURL(value, origin) {
+function posterURL(value, origin, wordpress = wordPressEuro(origin)) {
   if (!value || value.length > 512) return;
   try {
     const url = new URL(value, origin);
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return;
     const host = new URL(origin).hostname.replace(/^www\./, '');
-    if (url.origin === origin && wordPressEuro(origin) &&
+    if (url.origin === origin && wordpress &&
         UPLOAD_PATH.test(decodeURIComponent(url.pathname))) {
       return url.href;
     }
@@ -94,8 +94,18 @@ function metadata(item, { year, rating, genre, duration, description }) {
     ? plot.replace(/\s+\S*$/, '') + '…' : plot;
 }
 
+// I domini storici sono noti anche prima del primo controllo. Per un nuovo
+// suffisso scegliamo il formato solo dopo aver verificato la sua home.
+// La cache è locale al processo e non concede l'accesso a nuovi host.
+const detectedWordPress = new Set();
+const euroHost = /^(?:www\.)?eurostream(?:ing)?\.(?!example$|test$|invalid$)[a-z]{2,24}$/i;
+function isEuroWordPress(hostname) {
+  return /^(?:www\.)?(?:evrstrmng\.(?!example$|test$|invalid$)[a-z]{2,24}|eurostreaming\.forum)$/i.test(hostname) ||
+    detectedWordPress.has(hostname);
+}
+
 function wordPressEuro(origin) {
-  return /^https:\/\/(?:www\.)?evrstrmng\.lat$/i.test(origin);
+  return typeof origin === 'string' && origin.startsWith('https://') && isEuroWordPress(origin.slice(8));
 }
 
 function validSlug(slug) {
@@ -130,7 +140,7 @@ function wordPressCards(page, origin) {
     const dated = title.match(/^(.+?)\s+\(((?:19|20)\d\d)\)$/);
     const item = { title: dated?.[1] || title, type: tv ? 'tv' : 'film', detailPath: url.pathname };
     if (dated) item.year = Number(dated[2]);
-    const poster = posterURL(image['data-src'] || image.src, origin);
+    const poster = posterURL(image['data-src'] || image.src, origin, true);
     if (poster) item.poster = poster;
     addCard(rows, url.pathname, item);
   }
@@ -209,8 +219,24 @@ function htmlCatalog(source, text, origin) {
     return items.length >= 2 ? { items } : null;
   }
   if (source !== 'eurostreaming' || !/eurostream(?:ing)?/i.test(title)) return null;
+  const host = typeof origin === 'string' && origin.startsWith('https://') && origin.slice(8);
+  if (host && euroHost.test(host)) {
+    const canonical = [...page.matchAll(/<link\b[^<>]{1,1024}>/gi)].map(m => attributes(m[0]))
+      .find(link => link.rel === 'canonical');
+    if (canonical?.href === origin + '/' && /<ul\b[^<>]*class=["']recent-posts["']/i.test(page)) {
+      const posts = wordPressCards(page, origin);
+      if (posts.filter(item => item.type === 'tv').length >= 2) {
+        if (!detectedWordPress.has(host) && detectedWordPress.size >= 32) {
+          detectedWordPress.delete(detectedWordPress.values().next().value);
+        }
+        detectedWordPress.add(host);
+        return { items: posts };
+      }
+    }
+  }
   const items = euroHTML(page, origin);
+  if (items.length >= 2 && items.some(item => item.detailPath.startsWith('/serie/'))) detectedWordPress.delete(host);
   return items.length >= 2 ? { items } : null;
 }
 
-module.exports = { htmlCatalog, parse, posterURL, plainText, wordPressEuro, validSlug };
+module.exports = { htmlCatalog, parse, posterURL, plainText, isEuroWordPress, wordPressEuro, validSlug };

@@ -253,6 +253,91 @@ test('classifiche Film e Serie TV distinte dalla Home anche se Eurostreaming sta
   assert.deepEqual(names('film'), ['Primo film', 'Popolare film']);
 });
 
+test('una risposta tardiva di Home o ricerca non ripristina il vecchio dominio delle copertine dopo una notifica desktop', async () => {
+  let notify, release;
+  const window = { anyCatalogItems: model, anyViewer: { onCatalogOrigin(listener) { notify = listener; } } };
+  const localStorage = { getItem: () => '[]' };
+  const document = { querySelectorAll: () => [], querySelector: () => null, dispatchEvent() {} };
+  const pending = new Promise(resolve => { release = resolve; });
+  const api = async path => {
+    const params = new URL(path, 'http://localhost').searchParams;
+    if (params.has('section') && !params.get('q')) return { ok: false }; // Nessuna vetrina aggiuntiva.
+    return pending;
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../public/anymine/catalog'), 'utf8'),
+    { window, localStorage, document, api, CustomEvent: class {}, AbortController, AbortSignal, URLSearchParams, clearTimeout });
+  const catalog = window.anyCatalog;
+  const poster = 'https://cdn.streamingcommunityz.ing/images/abc.webp';
+  const next = 'https://cdn.streamingcommunityz.example/images/abc.webp';
+  const home = catalog.refresh(false);
+  const search = catalog.browse({ q: 'blu' });
+  notify('https://streamingcommunityz.example');
+  assert.equal(catalog.imageUrl(poster), next);
+  release({ ok: true, source: community.source, origin: 'https://streamingcommunityz.ing', items: [{ ...film, poster }] });
+  const [, result] = await Promise.all([home, search]);
+  assert.equal(catalog.imageUrl(catalog.entries('film')[0].poster), next);
+  assert.equal(catalog.imageUrl(result.items[0].poster), next);
+  // Una nuova richiesta può ancora aggiornare il dominio dopo un altro cambio.
+  await catalog.browse({ q: 'blu' });
+  assert.equal(catalog.imageUrl(poster), poster);
+});
+
+test('le vecchie locandine di Eurostreaming seguono solo origini e percorsi validi, senza riscrivere i preferiti', async () => {
+  const path = '/wp-content/uploads/2026/12/Serie-%C2%BD.jpg';
+  const old = 'https://evrstrmng.lat', next = 'https://eurostreaming.forum';
+  const poster = old + path;
+  const item = { ...euro, poster };
+  const failed = { src: poster, hidden: true, getAttribute(name) { return this[name]; } };
+  const placeholder = { dataset: {}, replaceWith(img) { this.replacement = img; } };
+  const art = { dataset: { amBackdrop: poster }, style: {} };
+  const document = { querySelectorAll: selector => selector.startsWith('img[') ? [failed] : [placeholder],
+    querySelector: () => art, dispatchEvent() {} };
+  const localStorage = { getItem: () => JSON.stringify([item]) };
+  let notify, origin, ok = true;
+  const window = { anyCatalogItems: model, anyDomains: { enabledSources: () => [euro.source] },
+    anyViewer: { onCatalogOrigin(listener) { notify = listener; } } };
+  const api = async () => ({ source: euro.source, origin, ok, items: [euro] });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../public/anymine/catalog'), 'utf8'),
+    { window, localStorage, document, api, CustomEvent: class {}, Image: class {}, AbortController, AbortSignal,
+      URLSearchParams, clearTimeout });
+  const { browse, favorites, imageUrl, missingImage, refresh } = window.anyCatalog;
+  missingImage(failed, placeholder);
+  assert.equal(placeholder.dataset.amPoster, poster);
+  origin = next;
+  ok = false;
+  await refresh(false);
+  ok = true;
+  for (origin of [next + '.evil.net', next + ':443', next + '/test', 'https://eurostreaming.local',
+    'https://user@eurostreaming.forum', 'http://eurostreaming.forum', 'https://streamingcommunityz.here']) {
+    await browse({ q: 'blu' });
+  }
+  assert.equal(imageUrl(poster), poster);
+  assert.equal(placeholder.replacement, undefined);
+  origin = next;
+  const home = refresh(false);
+  notify('https://streamingcommunityz.here');
+  await home;
+  assert.equal(failed.src, next + path);
+  assert.equal(failed.hidden, false);
+  assert.equal(placeholder.replacement.src, next + path);
+  assert.ok(art.style.backgroundImage.includes(next + path));
+  assert.equal(imageUrl(favorites()[0].poster), next + path);
+  for (const bad of [poster + '?q=1', poster + '#x', poster.replace(old, old + '.example'),
+    poster.replace('Serie', '..%2Fserie'), poster.replace('Serie', '%zz'), poster.replace('Serie', '../serie'),
+    poster.replace('Serie', 'x%5Cserie'), poster.replace('.jpg', '.svg'), poster.replace('https:', 'http:'),
+    poster.replace('/uploads/', '/plugins/'), poster.replace(old, 'https://image.tmdb.org')]) {
+    assert.equal(imageUrl(bad), bad);
+  }
+  const pending = browse({ q: 'blu' });
+  notify('https://www.eurostreaming.uno');
+  await pending;
+  assert.equal(imageUrl(poster), 'https://www.eurostreaming.uno' + path);
+  assert.equal(imageUrl('https://cdn.streamingcommunityz.ing/images/a.png'), 'https://cdn.streamingcommunityz.here/images/a.png');
+  await browse({ q: 'blu' });
+  assert.equal(imageUrl(poster), next + path);
+  assert.equal(favorites()[0].poster, poster);
+});
+
 test('le preferenze per sezione conservano lo spegnimento esplicito, la priorità e i limiti delle fonti', () => {
   const script = fs.readFileSync(require.resolve('../public/anymine/domains'), 'utf8');
   function load(value, version = 'v3') {

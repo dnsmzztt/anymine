@@ -1,6 +1,7 @@
 'use strict';
 
 const { providerOrigin } = require('../source-domains');
+const { isEuroWordPress } = require('../catalog-parser');
 const { validDetail } = require('../streaming-community');
 
 function validTerm(value) {
@@ -8,7 +9,7 @@ function validTerm(value) {
 }
 
 function euroCatalog({ hostname, pathname, search, searchParams }) {
-  if (/^(?:www\.)?evrstrmng\.lat$/.test(hostname)) {
+  if (isEuroWordPress(hostname)) {
     if (search) return /^\/(?:page\/[1-9]\d{0,3}\/)?$/.test(pathname) &&
       searchParams.size === 1 && validTerm(searchParams.get('s'));
     return /^\/(?:category\/serie-tv-archive\/)?(?:page\/[1-9]\d{0,3}\/)?$/.test(pathname) ||
@@ -50,7 +51,7 @@ function catalogRequest(url, options) {
   if (source === 'streamingcommunity' && /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(url.split('?')[0])) {
     throw new Error(invalid);
   }
-  if (source === 'eurostreaming' && !target.hostname.endsWith('evrstrmng.lat') && target.pathname === '/search-route' && !target.search &&
+  if (source === 'eurostreaming' && !isEuroWordPress(target.hostname) && target.pathname === '/search-route' && !target.search &&
       options.method === 'POST' && typeof options.body === 'string' && options.body.length <= 2048) {
     let form;
     try { form = JSON.parse(options.body); } catch { throw new Error(invalid); }

@@ -1,6 +1,6 @@
 'use strict';
 
-const { providerOrigin, canFailover } = require('./source-domains');
+const { providerOrigin, canFailover, redirectOrigin } = require('./source-domains');
 const { plainText, wordPressEuro, validSlug } = require('./catalog-parser');
 
 const { readPage, fromTitle } = require('./streaming-community');
@@ -172,11 +172,13 @@ function createBrowse({ read, domains, parse }) {
     });
   }
 
-  async function browseCommunity(args, origin) {
+  async function browseCatalog(args, origin) {
+    const isCommunity = args.source === 'streamingcommunity';
+    const browse = isCommunity ? community : euro;
     const current = () => domains.state?.[args.source];
     let next;
     try {
-      const result = await community({ ...args, origin });
+      const result = await browse({ ...args, origin });
       // Anche una risposta valida può arrivare dopo un cambio nelle impostazioni.
       next = current();
       if (!next || next.origin === origin) {
@@ -188,10 +190,8 @@ function createBrowse({ read, domains, parse }) {
       const redirect = [301, 302, 303, 307, 308].includes(status);
       if (redirect) {
         // Il redirect suggerisce solo un dominio. La verifica della home spetta al registro.
-        if (typeof location !== 'string' || location.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(location)) throw error;
-        const candidate = providerOrigin(args.source, location.startsWith('//') ? 'https:' + location : location, true);
-        if (candidate === origin) throw error;
-      } else if (!(error instanceof InvalidCatalog) && !canFailover(error, status)) {
+        if (!redirectOrigin(args.source, origin, location)) throw error;
+      } else if (!(isCommunity && error instanceof InvalidCatalog) && !canFailover(error, status)) {
         throw error;
       }
       next = current();
@@ -203,8 +203,9 @@ function createBrowse({ read, domains, parse }) {
     if (!next?.ok || !next.origin) throw new Error('offline');
     const replacement = providerOrigin(args.source, next.origin);
     if (replacement === origin) throw new Error('offline');
-    // Una sola ripetizione, ricreando anche gli URL delle immagini sul nuovo dominio.
-    const result = await community({ ...args, origin: replacement });
+    // Ricrea la richiesta una volta sola. Per Eurostreaming il nuovo dominio
+    // può usare un percorso o un metodo diverso per la stessa ricerca.
+    const result = await browse({ ...args, origin: replacement });
     const active = current();
     if (active && (!active.ok || active.origin !== replacement)) throw new Error('offline');
     return { ...result, origin: replacement };
@@ -281,7 +282,7 @@ function createBrowse({ read, domains, parse }) {
       const status = await domains.check(source);
       if (!status.ok || !status.origin) throw new Error('offline');
       const origin = providerOrigin(source, status.origin);
-      const result = source === 'streamingcommunity' ? await browseCommunity(args, origin) : await euro({ ...args, origin });
+      const result = await browseCatalog(args, origin);
       let items = result.items;
       if (args.q) {
         const term = args.q.toLocaleLowerCase('it');

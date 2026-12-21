@@ -5,19 +5,27 @@
 AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le uscite e la classifica del giorno. Ogni sezione ha la propria riga **Continua a guardare**. La ricerca riunisce le fonti e conserva i risultati disponibili anche se una fonte è temporaneamente offline.
 
 - **Anime** usa AnimeUnity e AnimeSaturn. Puoi scaricare episodi e guardarli offline.
-- **Film** e **Serie TV** usano solo StreamingCommunity per impostazione predefinita. Con l’aggiornamento anche le serie passano a StreamingCommunity. Le sezioni che avevi disattivato restano spente.
+- **Film** e **Serie TV** usano solo StreamingCommunity per impostazione predefinita. La versione 1.2.3 conserva le preferenze impostate nella 1.2.2.
 - **Novità serie TV** mostra in Home e in Serie TV i titoli aggiunti di recente da StreamingCommunity.
 - **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file.
 
-### Domini di StreamingCommunity
+### Indirizzi di Film e Serie TV
 
-In **Fonti → StreamingCommunity** trovi l’indirizzo in uso e quelli di riserva. Puoi aggiungere un dominio manualmente. All’avvio AnyMine prova l’ultimo indirizzo funzionante oppure il primo della lista. Se un dominio reindirizza a un altro, l’app controlla il catalogo di destinazione prima di salvarlo. Durante l’uso, se l’indirizzo smette di rispondere, AnyMine prova un altro dominio verificato. Il passaggio conserva il titolo e la puntata selezionati. Se nessun dominio risponde, puoi riprovare da **Fonti**.
+In **Fonti** scegli StreamingCommunity o Eurostreaming per vedere il dominio in uso, gli indirizzi di riserva e l’esito dell’ultimo controllo. **Verifica** riprova la fonte selezionata. **Aggiorna elenco** controlla tutte le fonti. Per aggiungere un dominio personale inserisci il suo indirizzo HTTPS e scegli **Verifica e usa**. Gli indirizzi manuali restano salvati anche quando cambia la lista condivisa.
+
+Con l’app aperta AnyMine controlla i servizi attivi ogni 15 minuti e al ritorno della connessione. Se una ricerca o una scheda riceve un errore di rete o del server, AnyMine prova le riserve e consulta anche [l’elenco condiviso](https://github.com/dnsmzztt/anymine/blob/main/source-pools.json). Dopo un cambio di dominio verificato, ripete la richiesta una sola volta. Un rifiuto di accesso o una ricerca senza risultati non avvia il cambio.
+
+Il [controllo su GitHub](https://github.com/dnsmzztt/anymine/actions/workflows/refresh-source-pools.yml) è pianificato ogni 15 minuti. Controlla il primo indirizzo di ogni servizio. Prima di proporre un nuovo dominio richiede due reindirizzamenti permanenti concordi a distanza di 15 secondi e verifica che la home e la sezione del catalogo abbiano titoli in comune. Il processo di pubblicazione può modificare solo `source-pools.json`. Per mantenere la compatibilità con la 1.2.2, l’elenco non accetta nuovi suffissi del nome abbreviato `evrstrmng`. Dalla 1.2.3 AnyMine può verificarli direttamente sul dispositivo.
+
+Un reindirizzamento propone solo un nuovo dominio della stessa fonte. AnyMine controlla il catalogo prima di usarlo. Se tutti gli indirizzi sono irraggiungibili e manca un reindirizzamento valido, occorre aggiungere un indirizzo in **Fonti** oppure aggiornare una volta l’elenco condiviso su GitHub. Gli utenti ricevono la lista senza reinstallare l’app.
 
 ### Schede e riproduzione
 
 Le scelte in **Fonti** valgono per la Home, la ricerca, le schede, le notifiche dei nuovi episodi e la riproduzione. Eurostreaming è disattivato per impostazione predefinita. Puoi riattivarlo da **Fonti → Eurostreaming → Serie TV**. Se disattivi tutte le fonti di una sezione, i preferiti, la cronologia e i file locali restano disponibili.
 
-Se attivi entrambe le fonti TV, puoi scegliere quale provare per prima con **Inverti**. Con **Tutte le fonti**, AnyMine può passare alla seconda se la prima non risponde. Il filtro del catalogo permette di limitare temporaneamente la scelta a una sola fonte. L’app verifica gli indirizzi all’avvio e ogni quattro ore, tranne quelli di Eurostreaming che controlla su richiesta.
+Dalla 1.2.3 Eurostreaming riconosce il catalogo su `eurostreaming.forum`. Se la fonte rifiuta la ricerca online, puoi ancora cercare tra i titoli caricati in Home e i preferiti, oppure sfogliare l’archivio delle serie.
+
+Se attivi entrambe le fonti TV, puoi scegliere quale provare per prima con **Inverti**. Con **Tutte le fonti**, AnyMine può passare alla seconda se la prima non risponde. Il filtro del catalogo permette di limitare temporaneamente la scelta a una sola fonte. Il controllo delle fonti Anime resta ogni quattro ore.
 
 I titoli della fonte precedente restano in libreria, con preferiti e progressi. Alla prima apertura AnyMine cerca una corrispondenza per titolo, tipo e anno nel nuovo catalogo. I file già scaricati restano disponibili offline.
 
@@ -116,7 +124,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.2 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.3 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 

@@ -23,24 +23,47 @@
     return types.length === 1 ? types[0] : 'all';
   }
 
-  // Solo le immagini di StreamingCommunity seguono il dominio verificato.
-  // Non riscrivere gli URL nei preferiti, nei progressi o nei backup.
-  let imageOrigin = '';
-  const artwork = /^https:\/\/cdn\.streamingcommunityz?\.[a-z]{2,24}(\/images\/[\w-]{1,128}\.(?:webp|jpe?g|png|avif))$/i;
-  const imageUrl = url => imageOrigin && typeof url === 'string' ? url.replace(artwork, imageOrigin + '$1') : url;
+  // Solo i percorsi delle locandine della stessa fonte seguono il dominio
+  // verificato. Gli URL nei preferiti, nei progressi e nei backup non cambiano.
+  const euro = 'eurostreaming';
+  const imageOrigins = { [community]: '', [euro]: '' };
+  const originRevision = { [community]: 0, [euro]: 0 };
+  const communityHost = /^https:\/\/(?:www\.)?(streamingcommunityz?\.[a-z]{2,24})$/;
+  const euroHost = /^https:\/\/(?:www\.)?(?:evrstrmng|eurostream(?:ing)?)\.(?!(?:localhost|local|lan|home|internal|onion|arpa|corp|localdomain|example|invalid|test)$)[a-z]{2,24}$/;
+  const cdnImage = /^https:\/\/cdn\.streamingcommunityz?\.[a-z]{2,24}(\/images\/[\w-]{1,128}\.(?:webp|jpe?g|png|avif))$/i;
+  const upload = /^(https:\/\/[^/]+)(\/wp-content\/uploads\/\d{4}\/\d{2}\/([^/?#\\]+))$/;
+  const imageFile = /^[\p{L}\p{N}\p{M}._ –—-]+\.(?:jpe?g|png|webp|avif)$/iu;
+
+  function artwork(url) {
+    if (typeof url !== 'string' || url.length > 512) return;
+    const cdn = cdnImage.exec(url);
+    if (cdn) return { source: community, path: cdn[1] };
+    const wp = upload.exec(url);
+    if (!wp || !euroHost.test(wp[1])) return;
+    try {
+      if (imageFile.test(decodeURIComponent(wp[3]))) return { source: euro, path: wp[2] };
+    } catch { /* Una vecchia locandina può avere una codifica non valida. */ }
+  }
+
+  function imageUrl(url) {
+    const image = artwork(url);
+    return image && imageOrigins[image.source] ? imageOrigins[image.source] + image.path : url;
+  }
 
   function missingImage(image, placeholder) {
     const url = image.getAttribute('src');
-    if (artwork.test(url)) placeholder.dataset.amPoster = url;
+    if (artwork(url)) placeholder.dataset.amPoster = url;
   }
 
-  function updateImages(origin) {
-    const host = typeof origin === 'string' && /^https:\/\/(?:www\.)?(streamingcommunityz?\.[a-z]{2,24})$/.exec(origin)?.[1];
-    if (!host || imageOrigin === 'https://cdn.' + host) return;
-    imageOrigin = 'https://cdn.' + host;
+  function updateImages(source, origin, expectedRevision) {
+    if (expectedRevision !== originRevision[source] || typeof origin !== 'string') return;
+    const host = source === community && communityHost.exec(origin)?.[1];
+    const nextOrigin = host ? 'https://cdn.' + host : source === euro && euroHost.test(origin) && origin;
+    if (!nextOrigin || imageOrigins[source] === nextOrigin) return;
+    imageOrigins[source] = nextOrigin;
     // Le schede già montate possono precedere il primo controllo del dominio,
     // oppure restare a schermo durante un cambio automatico nella ricerca.
-    for (const image of document.querySelectorAll('img[src^="https://cdn.streamingcommunity"]')) {
+    for (const image of document.querySelectorAll('img[src^="https://cdn.streamingcommunity"], img[src*="/wp-content/uploads/"]')) {
       if (image.complete && image.naturalWidth) continue;
       const url = image.getAttribute('src');
       const next = imageUrl(url);
@@ -66,7 +89,12 @@
   }
 
   // Anche l’avvio di un video può cambiare dominio senza una nuova ricerca.
-  window.anyViewer?.onCatalogOrigin?.(updateImages);
+  // Le richieste già partite possono ancora consegnare l'origine precedente.
+  window.anyViewer?.onCatalogOrigin?.(origin => {
+    const source = euroHost.test(origin) ? euro : community;
+    if (source === community && !communityHost.test(origin)) return;
+    updateImages(source, origin, ++originRevision[source]);
+  });
 
   function sourceBadges(item, filter, compact = false) {
     const names = { ...sources, unity: 'AnimeUnity', saturn: 'AnimeSaturn' };
@@ -109,6 +137,7 @@
       return true;
     });
     const generation = revision;
+    const originAtStart = { ...originRevision };
     const selection = selectionRevision;
     const batches = await Promise.all(providers.map(async source => {
       try {
@@ -117,7 +146,7 @@
         const timeout = AbortSignal.timeout(18000);
         const data = await api('/api/preview-browse?' + params, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
         if (data.ok && data.source === source && Array.isArray(data.items)) {
-          if (source === community && generation === revision && !signal?.aborted) updateImages(data.origin);
+          if (generation === revision && !signal?.aborted) updateImages(source, data.origin, originAtStart[source]);
           const items = data.items.map(item => ({ ...item, source })).filter(item => valid(item) && (kind === 'all' || kind === item.type));
           return { source, items, more: !!data.hasMore };
         }
@@ -191,7 +220,7 @@
       image.onload = () => art.classList.add('has-image');
       image.onerror = () => {
         if (urls.length) image.src = imageUrl(urls.shift());
-        else if (artwork.test(image.src)) image.hidden = true;
+        else if (artwork(image.src)) image.hidden = true;
         else image.remove();
       };
       image.src = imageUrl(urls.shift());
@@ -340,7 +369,7 @@
     if (rating) facts.push(`<span class="score-fact">${icon('star-filled')}${esc(String(rating).replace('.', ','))}</span>`);
     const heading = root.querySelector('.series-heading');
     const art = root.querySelector('.series-backdrop');
-    if (artwork.test(banner)) art.dataset.amBackdrop = banner;
+    if (artwork(banner)) art.dataset.amBackdrop = banner;
     else delete art.dataset.amBackdrop;
     if (banner) art.style.backgroundImage = 'url(' + JSON.stringify(imageUrl(banner)) + ')';
     heading.innerHTML = `
@@ -352,7 +381,7 @@
       </div>`;
     const image = heading.querySelector('img');
     if (image) image.onerror = () => {
-      if (artwork.test(image.src)) image.hidden = true;
+      if (artwork(image.src)) image.hidden = true;
       else image.remove();
     };
     const plot = [meta.description, meta.plot, item.description]
@@ -547,6 +576,7 @@
   async function refresh(allowRetry = true) {
     clearTimeout(retryTimer);
     const id = ++revision;
+    const originAtStart = { ...originRevision };
     loading?.abort();
     loading = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const active = providerOrder();
@@ -559,7 +589,7 @@
         const signal = loading ? AbortSignal.any([loading.signal, timeout]) : timeout;
         const data = await api('/api/preview-catalog?source=' + source, { signal });
         if (data.ok && data.source === source && Array.isArray(data.items)) {
-          if (source === community && id === revision) updateImages(data.origin);
+          if (id === revision) updateImages(source, data.origin, originAtStart[source]);
           items = data.items.map(item => ({ ...item, source,
             ...(source === 'eurostreaming' ? { sections: ['Novità serie TV'] } : {}) })).filter(valid);
         }
