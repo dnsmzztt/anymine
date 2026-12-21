@@ -1,7 +1,7 @@
 'use strict';
 
 const { providerOrigin } = require('../source-domains');
-const { isEuroWordPress } = require('../catalog-parser');
+const { isEuroWordPress, euroDetailPath, directoryPaths } = require('../catalog-parser');
 const { validDetail } = require('../streaming-community');
 
 function validTerm(value) {
@@ -13,7 +13,7 @@ function euroCatalog({ hostname, pathname, search, searchParams }) {
     if (search) return /^\/(?:page\/[1-9]\d{0,3}\/)?$/.test(pathname) &&
       searchParams.size === 1 && validTerm(searchParams.get('s'));
     return /^\/(?:category\/serie-tv-archive\/)?(?:page\/[1-9]\d{0,3}\/)?$/.test(pathname) ||
-      /^\/[a-z\d][a-z\d-]{0,199}\/$/i.test(pathname) && !/^\/(?:wp-|login|account|accedi)/i.test(pathname);
+      directoryPaths.includes(pathname) || euroDetailPath(pathname);
   }
   if (search && !(/^\/popolare(?:\/page\/[1-9]\d{0,3})?$/.test(pathname) &&
       /^\?media_type=(movies|series)$/.test(search))) return false;

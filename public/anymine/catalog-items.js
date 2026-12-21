@@ -55,18 +55,29 @@
       if (item.type !== 'film' || item.source === 'streamingcommunity') return item;
       return { ...item, source: 'streamingcommunity', detailPath: item.detailPaths?.streamingcommunity };
     });
-    const years = new Map();
+    const years = new Map(), datedEuro = new Map();
+    const euroPath = item => item.detailPaths?.eurostreaming ||
+      (item.source === 'eurostreaming' ? item.detailPath : undefined);
     for (const item of all) {
       if (!item.year) continue;
       const key = matchKey(item);
       if (!years.has(key)) years.set(key, new Set());
       years.get(key).add(String(item.year));
+      const path = euroPath(item);
+      if (path) {
+        if (!datedEuro.has(key)) datedEuro.set(key, new Set());
+        datedEuro.get(key).add(path);
+      }
     }
     const result = new Map();
     for (const item of all) {
       const title = matchKey(item);
       const known = years.get(title);
-      const year = item.year || (known?.size === 1 ? [...known][0] : '');
+      // L'indice può avere sia l'originale senza anno sia un remake datato.
+      // Se sono due schede distinte, il remake non deve ereditare il link dell'originale.
+      const path = euroPath(item);
+      const otherEdition = path && datedEuro.has(title) && !datedEuro.get(title).has(path);
+      const year = item.year || (!otherEdition && known?.size === 1 ? [...known][0] : '');
       const key = JSON.stringify([title, String(year)]);
       const current = result.get(key);
       if (current) {
@@ -140,34 +151,41 @@
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
   // Alcune fonti restituiscono anche titoli che contengono una sola delle parole cercate.
-  function search(items, query) {
-    const q = words(query);
-    if (!q) return [];
-    const terms = q.split(' ');
-    const compact = q.replaceAll(' ', '');
-    const results = [];
-    for (const item of merge(items)) {
+  function createSearch(items) {
+    // Prepara le parole una volta sola per gli elenchi usati a ogni tasto.
+    const index = merge(items).map(item => {
       const title = words(item.title);
       const tokens = title.split(' ');
       const info = [...words(labels[item.type]).split(' '), String(item.year || ''), ...item.sources.map(id => words(sources[id]))];
-      const joined = title.replaceAll(' ', '');
-      const phrase = joined.includes(compact) && tokens.some((_, i) => tokens.slice(i).join('').startsWith(compact));
-      const remaining = [...tokens];
-      const allTerms = terms.every(term => {
-        const index = remaining.findIndex(token => token.startsWith(term));
-        if (index < 0) return info.includes(term);
-        remaining.splice(index, 1);
-        return true;
-      });
-      if (!phrase && !allTerms) continue;
-      const rank = joined === compact ? 0 : title.startsWith(q + ' ') ? 1 : joined.startsWith(compact) ? 2 :
-        phrase ? 3 : tokens.length - remaining.length === terms.length ? 4 : 5;
-      results.push({ item, rank });
-    }
-    return results.sort((a, b) => a.rank - b.rank).map(match => match.item);
+      return { item, title, tokens, info, joined: title.replaceAll(' ', '') };
+    });
+    return query => {
+      const q = words(query);
+      if (!q) return [];
+      const terms = q.split(' ');
+      const compact = q.replaceAll(' ', '');
+      const results = [];
+      for (const { item, title, tokens, info, joined } of index) {
+        const phrase = joined.includes(compact) && tokens.some((_, i) => tokens.slice(i).join('').startsWith(compact));
+        const remaining = [...tokens];
+        const allTerms = terms.every(term => {
+          const index = remaining.findIndex(token => token.startsWith(term));
+          if (index < 0) return info.includes(term);
+          remaining.splice(index, 1);
+          return true;
+        });
+        if (!phrase && !allTerms) continue;
+        const rank = joined === compact ? 0 : title.startsWith(q + ' ') ? 1 : joined.startsWith(compact) ? 2 :
+          phrase ? 3 : tokens.length - remaining.length === terms.length ? 4 : 5;
+        results.push({ item, rank });
+      }
+      return results.sort((a, b) => a.rank - b.rank).map(match => match.item);
+    };
   }
 
-  const model = { sources, labels, normalize, lookupTitle, valid, restoreItem, identity, sameTitle, byline, merge, combine, createArchive, search };
+  const search = (items, query) => createSearch(items)(query);
+
+  const model = { sources, labels, normalize, lookupTitle, valid, restoreItem, identity, sameTitle, byline, merge, combine, createArchive, createSearch, search };
   if (typeof module !== 'undefined') module.exports = model;
   else window.anyCatalogItems = model;
 })();

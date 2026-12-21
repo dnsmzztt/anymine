@@ -1,7 +1,8 @@
 'use strict';
 
 const { providerOrigin, canFailover, redirectOrigin } = require('./source-domains');
-const { plainText, wordPressEuro, validSlug } = require('./catalog-parser');
+const { plainText, wordPressEuro, validSlug, directoryPaths, parseSeriesDirectory } = require('./catalog-parser');
+const { createSearch } = require('./public/anymine/catalog-items');
 
 const { readPage, fromTitle } = require('./streaming-community');
 
@@ -211,12 +212,55 @@ function createBrowse({ read, domains, parse }) {
     return { ...result, origin: replacement };
   }
 
+  // Due pagine pubbliche contengono l'alfabeto completo. Condividi il lavoro
+  // tra suggerimenti, ricerca estesa e schede senza inviare i termini al sito.
+  let directory;
+  async function searchDirectory(origin, home, q, page) {
+    const source = 'eurostreaming';
+    if (!directory || directory.origin !== origin || directory.until <= Date.now()) {
+      const current = directory = { origin, until: Date.now() + 60 * 60_000 };
+      const parts = directoryPaths.map(path => load(source, origin, path, html => {
+        const rows = parseSeriesDirectory(html, origin, path);
+        if (!rows.length) throw new InvalidCatalog();
+        return rows;
+      }));
+      current.ready = Promise.allSettled(parts).then(responses => {
+        const errors = responses.filter(row => row.status === 'rejected').map(row => row.reason);
+        // Il registro convalida la home prima di ripetere una ricerca spostata.
+        const denied = errors.find(error => [401, 403, 429, 451].includes(error?.status));
+        if (errors.length === parts.length && denied) throw denied;
+        const moved = errors.find(error => [301, 302, 303, 307, 308].includes(error?.status) &&
+          redirectOrigin(source, origin, error.location));
+        if (moved) throw moved;
+        if (errors.length === parts.length) throw errors[0];
+        const rows = responses.flatMap(row => row.value || []);
+        const partial = errors.length > 0;
+        if (partial) current.until = Date.now() + 60_000;
+        const search = createSearch(rows.map(item => ({ ...item, source })));
+        return { search, partial };
+      }).catch(error => {
+        // Un rifiuto non provoca una nuova richiesta a ogni tasto.
+        current.until = Date.now() + ([401, 403, 429, 451].includes(error.status) ? 60_000 : 5000);
+        throw error;
+      });
+    }
+    const { search, partial } = await directory.ready;
+    const matches = localPage(search(q), page);
+    const known = new Map(home.map(item => [item.detailPath, item]));
+    const items = matches.items.map(({ title, type, year, detailPath }) => ({
+      ...known.get(detailPath), type, title, detailPath, ...(year ? { year } : {}),
+    }));
+    return { ...matches, items, ...(partial ? { partial: true } : {}) };
+  }
+
   async function euro({ source, origin, q, section, page }) {
     const type = 'tv';
     if (wordPressEuro(origin)) {
       // Questa edizione pubblica solo l'archivio delle serie. La pagina Film
       // rimanda a un altro sito e non contiene un elenco dello stesso dominio.
       if (!['latest', 'novita'].includes(section)) return empty;
+      const home = q && domains.directoryHome?.(origin);
+      if (home) return searchDirectory(origin, home, q, page);
       const base = q || section === 'novita' ? '/' : '/category/serie-tv-archive/';
       const search = q ? '?' + new URLSearchParams({ s: q }) : '';
       const route = n => base + (n === 1 ? '' : 'page/' + n + '/') + search;

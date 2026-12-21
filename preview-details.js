@@ -1,15 +1,12 @@
 'use strict';
 
 const { providerOrigin } = require('./source-domains');
-const { plainText, wordPressEuro } = require('./catalog-parser');
+const { plainText, wordPressEuro, euroDetailPath } = require('./catalog-parser');
 const community = require('./streaming-community');
 
 function validDetail(source, path, type) {
   if (!['film', 'tv'].includes(type) || typeof path !== 'string' || path.length > 512) return false;
-  if (source === 'eurostreaming') {
-    return /^\/[a-z\d][a-z\d-]{0,199}\/$/i.test(path) &&
-      !/^\/(?:wp-|login|account|accedi|(?:cdn-cgi|film|page|category|tag|feed|author|search)\/$)/i.test(path);
-  }
+  if (source === 'eurostreaming') return euroDetailPath(path);
   return source === 'streamingcommunity' && community.validDetail(path, type);
 }
 

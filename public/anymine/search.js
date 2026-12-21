@@ -51,6 +51,8 @@
       bar.append(el);
     }
 
+    const partial = session.feeds.filter(feed => feed.partial && !feed.failed);
+    if (partial.length) message('Elenco incompleto su ' + names(partial) + '. Alcune serie potrebbero mancare.');
     if (pending.length) message('Ricerca su ' + names(pending) + '…');
     if (failed.length) {
       message('Ricerca online non disponibile su ' + names(failed) + '.', true);
@@ -125,10 +127,11 @@
     draw(session);
     for (const feed of feeds) {
       const options = { q: session.q, type: 'all', section: 'latest', page: feed.page, sources: [feed.id], signal };
-      catalog.browse(options).then(({ items, more, failed }) => {
+      catalog.browse(options).then(({ items, more, failed, partial }) => {
         if (signal.aborted) return;
         if (failed.includes(feed.id)) feed.failed = true;
         else {
+          feed.partial = partial?.includes(feed.id);
           feed.items.push(...items);
           feed.page = more.includes(feed.id) ? feed.page + 1 : null;
         }
@@ -213,6 +216,6 @@
   });
   window.anySearch = {
     suggestions, results, resumeSearch, resultCount: () => full?.count || 0, searching: () => busy(full),
-    searchIncomplete: () => full?.feeds.some(feed => feed.failed) || false,
+    searchIncomplete: () => full?.feeds.some(feed => feed.failed || feed.partial) || false,
   };
 })();

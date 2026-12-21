@@ -663,3 +663,80 @@ test('il controllo manuale subito dopo quello di avvio include anche Eurostreami
   assert.equal(calls.filter(url => url === defaults[euroId] + '/').length, 1);
   assert.equal(calls.filter(url => url === manifest).length, 1);
 });
+
+const oldForum = 'https://eurostreaming.forum';
+const movedForum = 'https://eurostreaming.nuovo';
+function wpPage(base, slugs = ['uno', 'due'], canonical = base + '/') {
+  return '<title>euroStreaming - Serie TV</title><link rel="canonical" href="' + canonical + '">' +
+    '<nav><a href="' + base + '/elenco-serie-tv/">Serie TV</a></nav><ul class="recent-posts">' +
+    slugs.map((slug, index) => '<li id="post-' + index + '" class="type-post category-serie-tv">' +
+      '<a href="' + base + '/' + slug + '/" title="' + slug + '"></a></li>').join('') + '</ul>';
+}
+
+test('il dispositivo salva lo spostamento senza GitHub quando canonical, schede e nuova home concordano', async t => {
+  let now = Date.now(), changed = false;
+  t.mock.method(Date, 'now', () => now);
+  const calls = [], saved = { pools: {} };
+  const registry = createDomainRegistry(async (url, opts) => {
+    calls.push(url);
+    if (url === manifest) return fail;
+    assert.equal(opts.maxRedirects, 0);
+    if (url === oldForum + '/') return { status: 200, text: wpPage(changed ? movedForum : oldForum) };
+    if (url === movedForum + '/') return { status: 200, text: wpPage(movedForum, ['tre', 'due', 'uno']) };
+    return fail;
+  }, saved, (key, origin, list) => { saved[key] = origin; saved.pools[key] = list; });
+  await registry.check(euroId, { candidate: oldForum });
+  assert.equal(registry.directoryHome(oldForum).length, 2);
+  now += 900001;
+  changed = true;
+  assert.deepEqual(await registry.monitor([euroId]), { changed: true });
+  assert.deepEqual(calls, [oldForum + '/', manifest, oldForum + '/', movedForum + '/']);
+  assert.equal(registry.directoryHome(oldForum), null);
+  assert.equal(registry.directoryHome(movedForum).length, 3);
+  assert.equal((await registry.catalog(euroId)).origin, movedForum);
+  assert.equal(saved[euroId], movedForum);
+  const reboot = createDomainRegistry(async () => fail, saved);
+  assert.equal(reboot.state[euroId].origin, movedForum);
+  assert.equal(reboot.directoryHome(movedForum), null);
+});
+
+test('la vecchia pagina non può imporre un dominio estraneo, ambiguo o con catalogo diverso', async () => {
+  for (const [html, candidate, allowed] of [
+    [wpPage('https://eurostreaming.forum.example.com'), null, false],
+    [wpPage('https://eurostreaming.local'), null, false],
+    [wpPage(movedForum, ['uno']), null, false],
+    [wpPage(movedForum, undefined, movedForum + '/?token=segreto'), null, false],
+    [wpPage(movedForum) + '<link rel="canonical" href="' + oldForum + '/">', null, false],
+    ['<script>' + wpPage(movedForum) + '</script>', null, false],
+    [wpPage(movedForum), { status: 200, text: wpPage(movedForum, ['uno', 'tre']) }, true],
+    [wpPage(movedForum), { status: 302, headers: { location: nextEuro } }, true],
+    [wpPage(movedForum), fail, true],
+  ]) {
+    const calls = [];
+    const registry = createDomainRegistry(async url => {
+      calls.push(url);
+      return url === oldForum + '/' ? { status: 200, text: html } : candidate;
+    });
+    await assert.rejects(registry.check(euroId, { candidate: oldForum }), /catalogo/);
+    assert.deepEqual(calls, allowed ? [oldForum + '/', movedForum + '/'] : [oldForum + '/']);
+    assert.equal(registry.state[euroId].origin, null);
+  }
+});
+
+test('con l’elenco remoto irraggiungibile una riserva locale può ancora indicare la nuova home', async () => {
+  const calls = [];
+  const registry = createDomainRegistry(async (url, opts) => {
+    calls.push(url);
+    if (url === manifest) return fail;
+    if (url === oldForum + '/') {
+      assert.ok(opts.timeout <= 4500);
+      throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+    }
+    if (url === 'https://evrstrmng.lat/') return { status: 308, headers: { location: movedForum + '/?x=segreto' } };
+    if (url === movedForum + '/') return { status: 200, text: wpPage(movedForum) };
+    return fail;
+  }, { [euroId]: oldForum, pools: { [euroId]: { manual: ['https://evrstrmng.lat'] } } });
+  assert.deepEqual(await registry.monitor([euroId]), { changed: true });
+  assert.equal(registry.state[euroId].origin, movedForum);
+  assert.deepEqual(calls, [manifest, oldForum + '/', 'https://evrstrmng.lat/', movedForum + '/']);
+});

@@ -148,7 +148,7 @@
         if (data.ok && data.source === source && Array.isArray(data.items)) {
           if (generation === revision && !signal?.aborted) updateImages(source, data.origin, originAtStart[source]);
           const items = data.items.map(item => ({ ...item, source })).filter(item => valid(item) && (kind === 'all' || kind === item.type));
-          return { source, items, more: !!data.hasMore };
+          return { source, items, more: !!data.hasMore, partial: data.partial === true };
         }
       } catch (error) {
         if (signal?.aborted && selection === selectionRevision) throw error;
@@ -160,6 +160,7 @@
       items: combine(batches.map(batch => batch.items)),
       more: batches.filter(batch => batch.more).map(batch => batch.source),
       failed: batches.filter(batch => batch.failed).map(batch => batch.source),
+      ...(batches.some(batch => batch.partial) ? { partial: batches.filter(batch => batch.partial).map(batch => batch.source) } : {}),
     };
   }
 

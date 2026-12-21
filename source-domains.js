@@ -3,7 +3,7 @@
 const dns = require('node:dns');
 const net = require('node:net');
 const bundled = require('./source-pools.json');
-const { htmlCatalog } = require('./catalog-parser');
+const { htmlCatalog, hasSeriesDirectory, euroMove } = require('./catalog-parser');
 const manifestURL = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const directory = 'https://www.animesaturn.me/';
 const paths = { unity: '/api/top-anime', saturn: '/rss/episodes', eurostreaming: '/', streamingcommunity: '/' };
@@ -78,7 +78,11 @@ const defaults = Object.fromEntries(sources.map(key => [key, basePools[key][0] |
 
 function catalogInfo(source, response, origin) {
   if (response.status !== 200 || typeof response.text !== 'string') return null;
-  if (paths[source] === '/') return htmlCatalog(source, response.text, origin);
+  if (paths[source] === '/') {
+    const catalog = htmlCatalog(source, response.text, origin);
+    if (catalog && source === 'eurostreaming') catalog.directory = hasSeriesDirectory(response.text, origin);
+    return catalog;
+  }
   if (source === 'saturn') {
     const item = response.text.search(/<item>/i);
     return item >= 0 && /<rss\b/i.test(response.text) && /<channel>/i.test(response.text)
@@ -184,18 +188,31 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     }
   }
 
-  async function probe(source, initial, signal, unavailable) {
-    let origin = initial;
+  async function probe(source, initial, signal, unavailable, euroTimeout = 7500) {
+    let origin = initial, transfer;
     const seen = new Set();
     const options = { ...probeOptions, signal };
-    if (paths[source] === '/') Object.assign(options, { source, timeout: source === community ? 3000 : 7500 });
+    if (paths[source] === '/') Object.assign(options, { source, timeout: source === community ? 3000 : euroTimeout });
     while (!signal.aborted && seen.size < 4 && !seen.has(origin)) {
       // Non rientrare nel dominio appena fallito attraverso un reindirizzamento.
       if (origin === unavailable) return { reason: 'Dominio non raggiungibile' };
       seen.add(origin);
       const response = await read(origin + paths[source], options);
       const catalog = catalogInfo(source, response, origin);
+      if (transfer) {
+        const matches = catalog?.items.filter(row => row.type === 'tv' && transfer.paths.has(row.detailPath));
+        if (!matches || matches.length < 2) return { reason: httpReason(response.status) };
+      }
       if (catalog) return { origin, ...catalog };
+      if (source === 'eurostreaming' && response.status === 200) {
+        const hint = euroMove(response.text, origin);
+        const next = hint && redirectOrigin(source, origin, hint.next);
+        if (next && !seen.has(next)) {
+          transfer = hint;
+          origin = next;
+          continue;
+        }
+      }
       if ([401, 403, 429, 451].includes(response.status)) return { reason: httpReason(response.status) };
       const move = redirectStatuses.has(response.status) || paths[source] === '/' ? response : await read(origin + '/', options);
       if (!redirectStatuses.has(move.status) || !move.headers?.location) {
@@ -222,14 +239,16 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
         if (signal.aborted) break;
         if (results.has(candidate)) continue;
         let result;
-        try { result = await probe(source, candidate, signal, unavailable); }
+        // Un vecchio dominio lento non deve consumare il tempo della riserva.
+        const timeout = candidates.length > 1 ? (unavailable ? 2500 : 4500) : 7500;
+        try { result = await probe(source, candidate, signal, unavailable, timeout); }
         catch (error) { result = { reason: networkReason(error), interrupted: canFailover(error) || signal.aborted }; }
         interrupted ||= result.interrupted;
         const { origin, reason, items } = result;
         const redirectTo = media.includes(source) && origin !== candidate ? origin : undefined;
         results.set(candidate, { ok: Boolean(origin), reason, redirectTo, items: redirectTo ? undefined : items });
         if (origin) {
-          results.set(origin, { ok: true, items });
+          results.set(origin, { ok: true, items, directory: result.directory });
           first ||= origin;
           // La navigazione richiede solo il primo catalogo funzionante. Un
           // controllo esplicito aggiorna anche le alternative entro il limite.
@@ -287,7 +306,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     for (const row of entry.pool) {
       const result = results.get(row.origin);
       if (!result) continue;
-      if (result.items) catalogs.set(row.origin, result.items);
+      if (result.items) catalogs.set(row.origin, result);
       else catalogs.delete(row.origin);
       Object.assign(row, { checkedAt: now, ok: result.ok, reason: result.reason, redirectTo: result.redirectTo });
     }
@@ -343,11 +362,17 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     }, 'switch:' + failed);
   }
 
+  function directoryHome(origin) {
+    const entry = state.eurostreaming;
+    const home = entry.ok && entry.origin === origin && catalogs.get(origin);
+    return home?.directory ? home.items : null;
+  }
+
   async function catalog(source) {
     if (source !== 'eurostreaming' && source !== 'streamingcommunity') throw new Error('Fonte non valida.');
     // Condivide il controllo già in corso all'avvio senza ripetere il GET.
     const { origin, ok, checkedAt } = await check(source);
-    const rows = (ok && catalogs.get(origin)) || [];
+    const rows = (ok && catalogs.get(origin)?.items) || [];
     const items = source === 'eurostreaming' ? rows.filter(item => item.type === 'tv') : rows;
     return { source, items, ok: items.length > 0, checkedAt,
       ...(items.length ? { origin } : {}) };
@@ -457,7 +482,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       // Il controllo in background non deve mai sovrascrivere uno switch recente.
       if (current.checkedAt !== first.checkedAt || current.origin !== first.origin ||
           !current.pool.includes(row) || row.checkedAt >= since) continue;
-      if (result.origin === row.origin) catalogs.set(row.origin, result.items);
+      if (result.origin === row.origin) catalogs.set(row.origin, result);
       else catalogs.delete(row.origin);
       Object.assign(row, { checkedAt: Date.now(), ok: Boolean(result.origin), reason: result.reason,
         redirectTo: result.origin !== row.origin ? result.origin : undefined });
@@ -479,7 +504,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       .then(() => { refreshedAt = Date.now(); return state; }).finally(() => { refreshing = null; });
     return refreshing;
   }
-  return { state, check, remove, refresh, monitor, catalog, failover, onCatalogOrigin, get refreshing() { return Boolean(refreshing); } };
+  return { state, check, remove, refresh, monitor, catalog, directoryHome, failover, onCatalogOrigin, get refreshing() { return Boolean(refreshing); } };
 }
 
 module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup, canFailover, redirectOrigin };

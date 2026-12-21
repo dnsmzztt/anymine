@@ -114,9 +114,61 @@ function validSlug(slug) {
   catch { return false; }
 }
 
+// I percorsi di navigazione vengono decisi dall'app. L'HTML può solo
+// confermare che la home offre l'elenco della stessa fonte.
+const directoryPaths = Object.freeze(['/elenco-serie-tv/', '/elenco-serie-tv-seconda-parte/']);
+
+function hasSeriesDirectory(html, origin) {
+  if (!wordPressEuro(origin)) return false;
+  const page = html.replace(/<(script|style|iframe|template|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<!--[\s\S]*?(?:-->|$)/gi, '');
+  for (const [tag] of page.matchAll(/<a\b[^<>]{1,2048}>/gi)) {
+    const { href } = attributes(tag);
+    if (href === directoryPaths[0] || href === origin + directoryPaths[0]) return true;
+  }
+  return false;
+}
+
+function euroDetailPath(path) {
+  // Un solo segmento, mai delimitatori codificati o percorsi di servizio.
+  return typeof path === 'string' && /^\/[a-z\d][a-z\d%_-]{0,199}\/$/i.test(path) &&
+    validSlug(path.slice(1, -1).replace(/%ea%9e%89/gi, '-')) &&
+    !/^\/(?:wp-|login|account|accedi|(?:cdn-cgi|film|page|category|tag|feed|author|search|elenco-serie-tv(?:-seconda-parte)?)\/$)/i.test(decodeURIComponent(path));
+}
+
+function parseSeriesDirectory(html, origin, path) {
+  if (!wordPressEuro(origin) || !directoryPaths.includes(path)) return [];
+  const page = cleanPage(html);
+  if (!/<title\b[^<>]*>\s*Elenco Serie TV\b[^<>]{0,200}eurostreaming\b/i.test(page)) return [];
+  const canonical = [...page.matchAll(/<link\b[^<>]{1,1024}>/gi)].map(m => attributes(m[0]))
+    .filter(link => link.rel === 'canonical');
+  if (canonical.length !== 1 || canonical[0].href !== origin + path) return [];
+  const rows = new Map();
+  for (const group of page.matchAll(/<ul\b[^<>]{1,512}>/gi)) {
+    const classes = attributes(group[0]).class || '';
+    if (!classes.split(/\s+/).includes('lcp_catlist')) continue;
+    const start = group.index + group[0].length;
+    const end = page.indexOf('</ul>', start);
+    const nested = page.indexOf('<ul', start);
+    if (end < 0 || (nested >= 0 && nested < end)) return [];
+    for (const [, tag, name] of page.slice(start, end).matchAll(/<li\b[^<>]{0,512}>\s*(<a\b[^<>]{1,1024}>)([^<>]{1,512})<\/a>\s*<\/li>/gi)) {
+      const { href } = attributes(tag);
+      const detailPath = href?.startsWith(origin + '/') ? href.slice(origin.length) : href;
+      if (!euroDetailPath(detailPath) || rows.has(detailPath)) continue;
+      const title = plainText(name, 161);
+      if (!title || title.length > 160) continue;
+      const dated = title.match(/^(.+?)\s+\(((?:19|20)\d\d)\)$/);
+      const item = { type: 'tv', title: dated?.[1] || title, detailPath };
+      if (dated) item.year = Number(dated[2]);
+      rows.set(detailPath, item);
+      if (rows.size > 12000) return [];
+    }
+  }
+  return [...rows.values()];
+}
+
 // I risultati WordPress usano percorsi piatti. La categoria dell'articolo,
 // non il suo titolo o la pagina corrente, identifica il tipo di contenuto.
-function wordPressCards(page, origin) {
+function wordPressCards(page, origin, absoluteOnly = false) {
   const rows = new Map();
   for (const tag of page.matchAll(/<li\b[^<>]{1,2048}>/gi)) {
     const post = attributes(tag[0]);
@@ -128,7 +180,7 @@ function wordPressCards(page, origin) {
     const start = tag.index + tag[0].length;
     const block = page.slice(start, start + 4096).split(/<\/?li\b/i, 1)[0];
     const anchor = attributes(block.match(/<a\b[^<>]{1,1400}>/i)?.[0] || '');
-    if (!anchor.href || anchor.href.length > 512) continue;
+    if (!anchor.href || anchor.href.length > 512 || (absoluteOnly && !anchor.href.startsWith(origin + '/'))) continue;
     let url;
     try { url = new URL(anchor.href, origin); } catch { continue; }
     if (url.origin !== origin || url.username || url.password || url.search || url.hash) continue;
@@ -145,6 +197,21 @@ function wordPressCards(page, origin) {
     addCard(rows, url.pathname, item);
   }
   return [...rows.values()];
+}
+
+// A volte la vecchia home rimane online ma tutti i collegamenti indicano
+// la nuova. Un canonical isolato o una pubblicità non bastano.
+function euroMove(text, origin) {
+  if (!wordPressEuro(origin) || typeof text !== 'string') return;
+  const page = cleanPage(text);
+  if (!/<title\b[^<>]*>[^<>]{0,200}eurostreaming\b/i.test(page)) return;
+  const links = [...page.matchAll(/<link\b[^<>]{1,1024}>/gi)].map(m => attributes(m[0]))
+    .filter(link => link.rel === 'canonical');
+  if (links.length !== 1) return;
+  const next = links[0].href?.match(/^(https:\/\/[a-z.-]+)\/$/)?.[1];
+  if (!next || next === origin || !(euroHost.test(next.slice(8)) || wordPressEuro(next))) return;
+  const tv = wordPressCards(page, next, true).filter(item => item.type === 'tv' && euroDetailPath(item.detailPath));
+  if (tv.length >= 2) return { next, paths: new Set(tv.map(item => item.detailPath)) };
 }
 
 function euroHTML(page, origin) {
@@ -239,4 +306,5 @@ function htmlCatalog(source, text, origin) {
   return items.length >= 2 ? { items } : null;
 }
 
-module.exports = { htmlCatalog, parse, posterURL, plainText, isEuroWordPress, wordPressEuro, validSlug };
+module.exports = { euroMove, directoryPaths, hasSeriesDirectory, parseSeriesDirectory, euroDetailPath,
+  htmlCatalog, parse, posterURL, plainText, isEuroWordPress, wordPressEuro, validSlug };
