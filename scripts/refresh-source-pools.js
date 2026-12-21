@@ -44,46 +44,119 @@ function validMove(source, pool, next) {
   return true;
 }
 
-async function observe(source, pool, read) {
-  const original = validate(source, pool[0]);
-  const get = url => read(url, { ...limits, source });
-  const first = await get(original + '/');
-  if (first.status === 200) {
-    if (!htmlCatalog(source, first.text, original)) throw new Error('Catalogo assente');
-    return;
+function networkReason(error) {
+  const code = error?.code ?? error?.cause?.code;
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) return 'errore DNS';
+  if (['ABORT_ERR', 'ETIMEDOUT'].includes(code) || error?.name === 'TimeoutError') return 'timeout';
+  if (/^(?:CERT_|ERR_TLS_|ERR_SSL_|UNABLE_TO_VERIFY_|SELF_SIGNED_)/.test(code)) return 'errore TLS';
+  if (['ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code)) return 'connessione non riuscita';
+  return 'richiesta non riuscita';
+}
+
+async function observe(source, pool, get, log) {
+  // La riserva è solo un altro punto da cui osservare uno spostamento.
+  // Non basta che sia raggiungibile per sostituire l'indirizzo principale.
+  async function inspect(origin, index) {
+    const label = index ? 'riserva ' + index : 'principale';
+    const response = await get(origin + '/', label);
+    if (!response) return {};
+    if (response.status === 200) {
+      const active = !!htmlCatalog(source, response.text, origin);
+      log(label + (active ? ' · catalogo attivo' : ' · catalogo non riconosciuto'));
+      return { active };
+    }
+    if (response.status < 300 || response.status >= 400) return {};
+    let next;
+    try { next = target(source, response); } catch { /* Destinazione non ammessa. */ }
+    if (!next || !validMove(source, pool, next)) {
+      log(label + ' · redirect non ammesso o verso un indirizzo già noto');
+      return { ambiguous: true };
+    }
+    return { origin, next };
   }
-  const next = target(source, first);
-  if (!next || !validMove(source, pool, next)) throw new Error('Nessuno spostamento confermato');
-  const home = await get(next + '/');
-  const rows = home.status === 200 && htmlCatalog(source, home.text, next)?.items;
-  if (!rows || rows.length < 2) throw new Error('Home non riconosciuta');
+
+  const primary = await inspect(pool[0], 0);
+  if (primary.active) return primary;
+  let candidate = primary;
+  if (!primary.next) {
+    const reserves = await Promise.all(pool.slice(1).map((origin, i) => inspect(origin, i + 1)));
+    const moves = reserves.filter(row => row.next);
+    if (!moves.length) return {};
+    if (primary.ambiguous || reserves.some(row => row.ambiguous || row.active) ||
+        moves.some(row => row.next !== moves[0].next)) {
+      log('indicazioni discordanti');
+      return {};
+    }
+    candidate = moves[0];
+  }
+
+  const { next } = candidate;
+  const home = await get(next + '/', 'nuova home');
+  const rows = home?.status === 200 && htmlCatalog(source, home.text, next)?.items;
+  if (!rows || rows.length < 2) {
+    if (home?.status === 200) log('nuova home · catalogo non riconosciuto');
+    return {};
+  }
   const sc = source === 'streamingcommunity';
   const route = sc ? '/it/movies' : wordPressEuro(next) ? '/category/serie-tv-archive/' : '/serie';
-  const section = await get(next + route);
-  if (section.status !== 200 || (sc && readPage(section.text)?.component !== 'Home/Movies')) {
-    throw new Error('Sezione non riconosciuta');
+  const section = await get(next + route, 'archivio');
+  if (section?.status !== 200) return {};
+  if (sc && readPage(section.text)?.component !== 'Home/Movies') {
+    log('archivio · sezione non riconosciuta');
+    return {};
   }
   const items = parse(source, section.text, next).filter(item => item.type === (sc ? 'film' : 'tv'));
   if (items.length < 2 || !items.some(item => rows.some(row =>
-    row.type === item.type && row.detailPath === item.detailPath))) throw new Error('Cataloghi non coerenti');
-  return next;
+    row.type === item.type && row.detailPath === item.detailPath))) {
+    log('archivio · cataloghi non coerenti');
+    return {};
+  }
+  return candidate;
 }
 
 async function discover(pools, read, pause = delay, log = console.log) {
   const confirmed = {};
   await Promise.all(services.map(async source => {
-    try {
-      const first = await observe(source, pools[source], read);
-      if (!first) return log(source + ' · catalogo attivo');
-      await pause(15000);
-      const second = await observe(source, pools[source], read);
-      if (first !== second) throw new Error('Spostamento instabile');
-      confirmed[source] = first;
-      log(source + ' · nuova origine confermata ' + first);
-    } catch {
-      // Un guasto, un blocco o un redirect ambiguo non cambiano la scelta.
-      log(source + ' · verifica non conclusiva, elenco conservato');
+    const report = message => log(source + ' · ' + message);
+    const denied = new Set();
+    async function get(url, phase) {
+      if (denied.has(url)) return;
+      // Nei log solo fasi fisse, codici HTTP e categorie di errore.
+      // Anche un errore di rete può contenere query o valori controllati dal sito.
+      try {
+        const response = await read(url, { ...limits, source });
+        const status = response?.status;
+        if (!Number.isInteger(status) || status < 100 || status > 599) {
+          report(phase + ' · risposta non valida');
+          return;
+        }
+        report(phase + ' · HTTP ' + status);
+        if ([401, 403, 429, 451].includes(status)) denied.add(url);
+        return response;
+      } catch (error) {
+        report(phase + ' · ' + networkReason(error));
+      }
     }
+
+    try {
+      const pool = pools[source];
+      if (!Array.isArray(pool) || !pool.length || pool.length > 6) throw new Error();
+      for (const origin of pool) validate(source, origin);
+      const first = await observe(source, pool, get, report);
+      if (first.active) return;
+      if (first.next) {
+        await pause(15000);
+        const second = await observe(source, pool, get, report);
+        if (first.origin === second.origin && first.next === second.next) {
+          confirmed[source] = first.next;
+          return report('nuova origine confermata ' + first.next);
+        }
+        report('spostamento non confermato dalla stessa origine');
+      }
+    } catch {
+      report('elenco o risposta non validi');
+    }
+    report('verifica non conclusiva, elenco conservato');
   }));
   return confirmed;
 }

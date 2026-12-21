@@ -59,7 +59,9 @@ test('la lista non si sposta per guasti, blocchi, redirect temporanei, altri ser
       return response;
     }, pause, silent);
     assert.deepEqual(result, {});
-    assert.deepEqual(calls.sort(), [from + '/', series + '/'].sort());
+    const expected = [from + '/', series + '/'];
+    if (response !== main) expected.push(old + '/');
+    assert.deepEqual(calls.sort(), expected.sort());
   }
 });
 
@@ -123,5 +125,71 @@ test('la scoperta del formato non accetta un solo articolo, un altro dominio o u
     }, pause, silent);
     assert.deepEqual(result, {});
     assert.deepEqual(calls, [series + '/', next + '/']);
+  }
+});
+
+const forum = 'https://eurostreaming.forum';
+const current = { ...pools, [euro]: [forum, series] };
+const nextEuro = 'https://eurostreaming.tre';
+
+test('la riserva può confermare due volte un nuovo dominio se il principale è bloccato', async () => {
+  const calls = [], slept = [], logs = [];
+  const result = await discover(current, async (url, opts) => {
+    if (url === from + '/') return main;
+    calls.push(url);
+    assert.equal(opts.maxRedirects, 0);
+    if (url === forum + '/') return { status: 403, text: 'segreto' };
+    if (url === series + '/') return move(nextEuro + '/profilo?token=segreto', 308);
+    return wordpress(nextEuro);
+  }, async ms => slept.push(ms), line => logs.push(line));
+  assert.deepEqual(result, { [euro]: nextEuro });
+  const sequence = [series + '/', nextEuro + '/', nextEuro + '/category/serie-tv-archive/'];
+  assert.deepEqual(calls, [forum + '/', ...sequence, ...sequence]);
+  assert.deepEqual(slept, [15000]);
+  assert.deepEqual(updatedPools(current, result)[euro], [nextEuro, forum]);
+  assert.match(logs.join(' '), /eurostreaming · principale · HTTP 403/);
+  assert.match(logs.join(' '), /riserva 1 · HTTP 308/);
+  assert.doesNotMatch(logs.join(' '), /segreto|profilo/);
+});
+
+test('la riserva attiva, i ritorni e le migrazioni ambigue non sostituiscono il principale', async () => {
+  for (const situation of ['attiva', 'ritorno', 'temporaneo', 'discordi', 'cambia', 'recupero', 'incompatibile']) {
+    const pool = situation === 'discordi' ? { ...current, [euro]: [forum, series, newSeries] } : current;
+    let round = 1;
+    const result = await discover(pool, async url => {
+      if (url === from + '/') return main;
+      if (url === forum + '/') return situation === 'recupero' && round === 2 ? wordpress(forum) : { status: 503 };
+      if (url === series + '/') {
+        if (situation === 'attiva') return wordpress(series);
+        if (situation === 'ritorno') return move(forum);
+        if (situation === 'temporaneo') return move(nextEuro, 302);
+        if (situation === 'incompatibile') return move('https://evrstrmng.uno');
+        if (situation === 'cambia' && round === 2) return move(newSeries);
+        return move(nextEuro);
+      }
+      if (url === newSeries + '/' && situation === 'discordi') return move('https://eurostreaming.quattro');
+      return wordpress(new URL(url).origin);
+    }, async () => { round++; }, silent);
+    assert.deepEqual(result, {}, situation);
+  }
+});
+
+test('diagnostica per fase senza dati delle richieste, con nessuna pubblicazione su errori o blocchi', async () => {
+  for (const [failure, reason] of [['EAI_AGAIN', 'errore DNS'], ['ETIMEDOUT', 'timeout'],
+    ['ECONNRESET', 'connessione non riuscita'], ['ERR_TLS_CERT_ALTNAME_INVALID', 'errore TLS'],
+    ['segreto', 'richiesta non riuscita']]) {
+    const lines = [];
+    const result = await discover(current, async url => {
+      if (url === from + '/') return main;
+      if (url === forum + '/') throw Object.assign(new Error('segreto'), { code: failure });
+      if (url === series + '/') return move(nextEuro);
+      if (url === nextEuro + '/') return wordpress(nextEuro);
+      return { status: 403, text: 'segreto' };
+    }, pause, line => lines.push(line));
+    assert.deepEqual(result, {});
+    assert.ok(lines.includes('eurostreaming · principale · ' + reason));
+    assert.ok(lines.includes('eurostreaming · nuova home · HTTP 200'));
+    assert.ok(lines.includes('eurostreaming · archivio · HTTP 403'));
+    assert.doesNotMatch(lines.join(' '), /segreto/);
   }
 });
