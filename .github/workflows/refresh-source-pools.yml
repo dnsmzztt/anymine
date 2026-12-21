@@ -1,0 +1,50 @@
+name: Aggiorna domini AnyMine
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anymine-source-pools
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      origins: ${{ steps.check.outputs.origins }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test test/refresh-source-pools.test.js
+      - id: check
+        run: node scripts/refresh-source-pools.js
+
+  publish:
+    needs: check
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.origins != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Aggiorna solo il file degli indirizzi
+        env:
+          VERIFIED_ORIGINS: ${{ needs.check.outputs.origins }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/refresh-source-pools.js --apply
+          git add -- source-pools.json
+          test "$(git diff --cached --name-only)" = "source-pools.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update verified catalog domains" -- source-pools.json
+          git push origin HEAD:refs/heads/main

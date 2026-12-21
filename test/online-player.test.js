@@ -621,6 +621,8 @@ test('il registro verifica la nuova home prima di ripetere la scheda originale',
     const rows = await resolveEpisodes(film, { domains, browse: async () => ({ items: [] }) }, read);
     const expected = [origins[sc] + '/', origins[sc] + filmPath, alternate + '/'];
     if (valid) expected.push(alternate + filmPath);
+    else expected.push(...require('../source-pools.json')[sc]
+      .filter(origin => origin !== origins[sc] && origin !== alternate).map(origin => origin + '/'));
     assert.deepEqual(calls, expected);
     assert.equal(rows.length, valid ? 1 : 0);
   }

@@ -19,8 +19,7 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 const sc = 'streamingcommunity';
-const ing = 'https://streamingcommunityz.ing';
-const eat = 'https://streamingcommunityz.eat';
+const [primary, reserve] = require('../source-pools.json').streamingcommunity;
 const manifest = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const unity = { status: 200, text: JSON.stringify({ data: [{ id: 2, slug: 'test', title: 'Test', variants: [] }] }) };
 const euro = { status: 200, text: '<title>Eurostreaming - Film e serie</title><a href="/film/uno">Uno</a><a href="/serie/due">Due</a>' };
@@ -40,7 +39,7 @@ test('mantiene distinti i due cataloghi HTML, blocchi e pagine generiche non att
   const registry = createDomainRegistry(async () => response);
   for (const [source, catalog, other] of [['streamingcommunity', community, euro], ['eurostreaming', euro, community]]) {
     assert.equal(registry.state[source].origin, null);
-    assert.deepEqual(registry.state[source].pool.map(r => r.origin), source === sc ? [ing, eat] : [defaults[source]]);
+    assert.deepEqual(registry.state[source].pool.map(r => r.origin), source === sc ? [primary, reserve] : [defaults[source]]);
     for (response of [fail, other, { status: 200, text: '<title>Domain for sale</title>' },
       { status: 200, text: source === 'streamingcommunity' ? catalog.text.replace('data-page=', 'invalid=') :
         catalog.text.replaceAll('href="/', 'href="https://altro.test/') }]) {
@@ -350,7 +349,7 @@ test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo
   assert.equal((await fetch(base + 'eurostreaming', { method: 'POST' })).status, 404);
   const a = await (await fetch(base + 'streamingcommunity')).json();
   assert.equal(a.source, 'streamingcommunity');
-  assert.equal(a.origin, ing);
+  assert.equal(a.origin, primary);
   assert.equal(a.ok, true);
   // Mantiene l'ordine editoriale del sito anche quando film e serie sono alternati.
   assert.deepEqual(a.items.map(({ title, type, detailPath }) => ({ title, type, detailPath })), [{ title: 'Uno', type: 'tv', detailPath: '/it/titles/1-uno' },
@@ -364,12 +363,12 @@ test('un vecchio dominio personale non viene usato come indirizzo di StreamingCo
   const calls = [];
   const registry = createDomainRegistry(async url => { calls.push(url); return community; },
     { altadefinizione: 'https://altadefinizionex.press' });
-  assert.equal((await registry.check(sc)).origin, ing);
+  assert.equal((await registry.check(sc)).origin, primary);
   for (const candidate of ['https://altadefinizionex.press', 'https://streamingcommunityz.eat.evil.com',
     'http://streamingcommunityz.eat', 'https://user@streamingcommunityz.eat']) {
     await assert.rejects(registry.check('streamingcommunity', { candidate }), /HTTPS/);
   }
-  assert.deepEqual(calls, [ing + '/']);
+  assert.deepEqual(calls, [primary + '/']);
 });
 
 test('aggiorna le altre fonti anche con un elenco precedente o un dominio film estraneo', async () => {
@@ -383,7 +382,7 @@ test('aggiorna le altre fonti anche con un elenco precedente o un dominio film e
     }, { pools: { streamingcommunity: { remote: [keep] } } });
     const data = await registry.refresh();
     assert.ok(data.unity.pool.some(row => row.origin === extra));
-    assert.deepEqual(data.streamingcommunity.pool.map(row => row.origin), [keep, ing, eat]);
+    assert.deepEqual(data.streamingcommunity.pool.map(row => row.origin), [keep, primary, reserve]);
     assert.ok(!calls.some(url => url.includes('example.invalid')));
   }
 });
@@ -424,26 +423,26 @@ test('classifica solo errori di rete e HTTP 5xx per il cambio di dominio ad app 
 
 test('il dominio già salvato può indirizzare alla nuova home e il successivo avvio ne ricorda la scelta', async () => {
   for (const redirected of [false, true]) {
-    const saved = { [sc]: eat }, urls = [];
+    const saved = { [sc]: reserve }, urls = [];
     const read = async url => {
       urls.push(url);
-      if (url === eat + '/') {
-        if (redirected) return { status: 301, headers: { location: ing + '/it?old=1' } };
+      if (url === reserve + '/') {
+        if (redirected) return { status: 301, headers: { location: primary + '/it?old=1' } };
         throw Object.assign(new Error(), { code: 'ECONNRESET' });
       }
-      return url === ing + '/' ? community : fail;
+      return url === primary + '/' ? community : fail;
     };
     const registry = createDomainRegistry(read, saved, (source, origin) => { saved[source] = origin; });
     const data = await registry.catalog(sc);
     assert.ok(data.ok && data.items.length === 2);
-    assert.equal(data.origin, ing);
-    const previous = registry.state[sc].pool.find(row => row.origin === eat);
-    assert.equal(previous.redirectTo, redirected ? ing : undefined);
-    assert.equal(saved[sc], ing);
-    assert.deepEqual(urls, [eat + '/', ing + '/']);
+    assert.equal(data.origin, primary);
+    const previous = registry.state[sc].pool.find(row => row.origin === reserve);
+    assert.equal(previous.redirectTo, redirected ? primary : undefined);
+    assert.equal(saved[sc], primary);
+    assert.deepEqual(urls, [reserve + '/', primary + '/']);
     urls.length = 0;
-    assert.equal((await createDomainRegistry(read, saved).catalog(sc)).origin, ing);
-    assert.deepEqual(urls, [ing + '/']);
+    assert.equal((await createDomainRegistry(read, saved).catalog(sc)).origin, primary);
+    assert.deepEqual(urls, [primary + '/']);
   }
 });
 
@@ -453,19 +452,19 @@ test('il cambio durante la sessione condivide la verifica, non riprova il domini
   const calls = [], writes = [];
   const registry = createDomainRegistry(async url => {
     calls.push(url);
-    if (url === ing + '/') await wait;
+    if (url === primary + '/') await wait;
     return community;
-  }, { [sc]: eat }, (_, origin) => writes.push(origin));
+  }, { [sc]: reserve }, (_, origin) => writes.push(origin));
   await registry.check(sc);
-  const a = registry.failover(sc, eat), b = registry.failover(sc, eat);
+  const a = registry.failover(sc, reserve), b = registry.failover(sc, reserve);
   const c = registry.catalog(sc);
   resume();
   const result = await Promise.all([a, b, c]);
-  assert.ok(result.every(row => row.ok && row.origin === ing));
-  assert.equal(registry.state[sc].pool.find(r => r.origin === eat).ok, false);
-  assert.equal((await registry.failover(sc, eat)).origin, ing);
-  assert.deepEqual(calls, [eat + '/', ing + '/']);
-  assert.deepEqual(writes, [ing]);
+  assert.ok(result.every(row => row.ok && row.origin === primary));
+  assert.equal(registry.state[sc].pool.find(r => r.origin === reserve).ok, false);
+  assert.equal((await registry.failover(sc, reserve)).origin, primary);
+  assert.deepEqual(calls, [reserve + '/', primary + '/']);
+  assert.deepEqual(writes, [primary]);
 });
 
 test('la destinazione del redirect è solo un suggerimento, mai un URL da aprire direttamente', async () => {
@@ -473,28 +472,28 @@ test('la destinazione del redirect è solo un suggerimento, mai un URL da aprire
   const next = 'https://streamingcommunityz.example';
   const registry = createDomainRegistry(async url => { calls.push(url); return community; });
   await registry.check(sc);
-  for (const bad of [ing + '/login', 'http://streamingcommunityz.example/', 'https://example.org/', 'https://user@streamingcommunityz.example']) {
-    assert.equal((await registry.failover(sc, ing, bad)).ok, false);
-    assert.equal(registry.state[sc].origin, ing);
+  for (const bad of [primary + '/login', 'http://streamingcommunityz.example/', 'https://example.org/', 'https://user@streamingcommunityz.example']) {
+    assert.equal((await registry.failover(sc, primary, bad)).ok, false);
+    assert.equal(registry.state[sc].origin, primary);
   }
-  assert.deepEqual(calls, [ing + '/']);
-  const state = await registry.failover(sc, ing, next + '/it/watch/1?secret=private');
+  assert.deepEqual(calls, [primary + '/']);
+  const state = await registry.failover(sc, primary, next + '/it/watch/1?secret=private');
   assert.equal(state.origin, next);
-  assert.deepEqual(calls, [ing + '/', next + '/']);
+  assert.deepEqual(calls, [primary + '/', next + '/']);
   assert.equal(JSON.stringify(state).includes('secret'), false);
   await assert.rejects(registry.failover('unity', defaults.unity), /Fonte non valida/);
 });
 
 test('evita cicli di redirect e pagine generiche, senza sostituire l’ultimo indirizzo salvato', async () => {
-  for (const bad of [{ status: 302, headers: { location: ing } }, { status: 200, text: '<title>StreamingCommunity</title>' }]) {
+  for (const bad of [{ status: 302, headers: { location: primary } }, { status: 200, text: '<title>StreamingCommunity</title>' }]) {
     const calls = [];
-    const registry = createDomainRegistry(async url => { calls.push(url); return url === ing + '/' ? community : bad; });
+    const registry = createDomainRegistry(async url => { calls.push(url); return url === primary + '/' ? community : bad; });
     await registry.check(sc);
-    const state = await registry.failover(sc, ing);
+    const state = await registry.failover(sc, primary);
     assert.equal(state.ok, false);
-    assert.equal(state.origin, ing);
+    assert.equal(state.origin, primary);
     assert.deepEqual((await registry.catalog(sc)).items, []);
-    assert.deepEqual(calls, [ing + '/', eat + '/']);
+    assert.deepEqual(calls, [primary + '/', reserve + '/']);
   }
 });
 
@@ -503,40 +502,40 @@ test('una riserva lenta non blocca la home e non annulla un passaggio successivo
   const delayed = new Promise(resolve => { hold = resolve; });
   let checks = 0;
   const registry = createDomainRegistry(async url => {
-    if (url === eat + '/' && ++checks === 1) return delayed;
-    return url === ing + '/' || url === eat + '/' ? community : fail;
+    if (url === reserve + '/' && ++checks === 1) return delayed;
+    return url === primary + '/' || url === reserve + '/' ? community : fail;
   });
   const refresh = registry.refresh();
-  assert.equal((await registry.catalog(sc)).origin, ing);
+  assert.equal((await registry.catalog(sc)).origin, primary);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(checks, 1);
-  assert.equal((await registry.failover(sc, ing)).origin, eat);
+  assert.equal((await registry.failover(sc, primary)).origin, reserve);
   hold(fail);
   await refresh;
-  assert.equal((await registry.catalog(sc)).origin, eat);
+  assert.equal((await registry.catalog(sc)).origin, reserve);
   assert.equal(registry.state[sc].pool[0].ok, true);
 });
 
 test('le copertine ricevono solo le origini SC confermate e mai percorsi, domini scartati o altre fonti', async () => {
   const events = [];
   const registry = createDomainRegistry(async url => url === defaults.eurostreaming + '/' ? euro :
-    url === ing + '/' || url === eat + '/' ? community : fail);
+    url === primary + '/' || url === reserve + '/' ? community : fail);
   const unsubscribe = registry.onCatalogOrigin(origin => events.push(origin));
   await registry.check('eurostreaming');
   await registry.check(sc);
   await registry.check(sc, { force: true });
   await assert.rejects(registry.check(sc, { candidate: 'https://streamingcommunityz.example' }));
-  await registry.failover(sc, ing, eat + '/it/archive?search=private');
+  await registry.failover(sc, primary, reserve + '/it/archive?search=private');
   unsubscribe();
-  await registry.failover(sc, eat);
-  assert.deepEqual(events, [ing, eat]);
+  await registry.failover(sc, reserve);
+  assert.deepEqual(events, [primary, reserve]);
 });
 
 test('un vecchio dominio che inoltra a quello attivo non è segnalato come una copia autonoma', async () => {
-  const registry = createDomainRegistry(async url => url === eat + '/' ?
-    { status: 301, headers: { location: ing + '/it' } } : url === ing + '/' ? community : fail);
+  const registry = createDomainRegistry(async url => url === reserve + '/' ?
+    { status: 301, headers: { location: primary + '/it' } } : url === primary + '/' ? community : fail);
   const state = (await registry.refresh())[sc];
-  assert.equal(state.origin, ing);
-  assert.equal(state.pool.find(row => row.origin === eat).redirectTo, ing);
-  assert.equal(state.pool.find(row => row.origin === ing).redirectTo, undefined);
+  assert.equal(state.origin, primary);
+  assert.equal(state.pool.find(row => row.origin === reserve).redirectTo, primary);
+  assert.equal(state.pool.find(row => row.origin === primary).redirectTo, undefined);
 });
