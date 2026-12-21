@@ -53,7 +53,39 @@ function networkReason(error) {
   return 'richiesta non riuscita';
 }
 
-async function observe(source, pool, get, log) {
+// I metadati RSS servono solo alla diagnostica. Ignora gli articoli e non
+// usare mai un link nel documento come destinazione di una richiesta.
+function publicFeed(text, origin) {
+  if (typeof text !== 'string' || /<!DOCTYPE|<!ENTITY/i.test(text)) return false;
+  const xml = text.slice(0, 16384).replace(/<!--[\s\S]*?-->/g, '');
+  const header = xml.match(/^\s*(?:<\?xml\b[^<>]*\?>\s*)?<rss\b[^<>]*>\s*<channel\b[^<>]*>([\s\S]*?)(?=<item\b|<image\b|<\/channel>)/i)?.[1];
+  if (!header || !/<\/channel>\s*<\/rss>\s*$/i.test(text)) return false;
+  const title = header.match(/<title>\s*([^<>]{1,256})<\/title>/i)?.[1] || '';
+  const link = header.match(/<link>\s*([^<>]{1,256})<\/link>/i)?.[1].trim();
+  if (!/^eurostreaming\b/i.test(title) || (link !== origin && link !== origin + '/')) return false;
+  return [...header.matchAll(/<atom:link\b[^<>]{1,1024}>/gi)].some(([tag]) =>
+    /\srel=["']self["']/i.test(tag) && tag.match(/\shref=["']([^"']+)["']/i)?.[1] === origin + '/feed/');
+}
+
+async function feedMove(source, pool, get, log) {
+  const origin = pool[0];
+  const response = await get(origin + '/feed/', 'RSS');
+  if (!response) return;
+  if (response.status === 200) {
+    log(publicFeed(response.text, origin) ? 'RSS · canale riconosciuto' : 'RSS · canale non riconosciuto');
+    return;
+  }
+  if (![301, 308].includes(response.status)) return;
+  let next;
+  try { next = target(source, response); } catch { /* Destinazione non ammessa. */ }
+  if (!next || response.headers.location !== next + '/feed/' || !validMove(source, pool, next)) {
+    log('RSS · redirect non ammesso o verso un indirizzo già noto');
+    return;
+  }
+  return { origin, next, feed: true };
+}
+
+async function observe(source, pool, get, log, allowFeed = true) {
   // La riserva è solo un altro punto da cui osservare uno spostamento.
   // Non basta che sia raggiungibile per sostituire l'indirizzo principale.
   async function inspect(origin, index) {
@@ -65,6 +97,7 @@ async function observe(source, pool, get, log) {
       log(label + (active ? ' · catalogo attivo' : ' · catalogo non riconosciuto'));
       return { active };
     }
+    if ([401, 429, 451].includes(response.status)) return { skipFeed: true };
     if (response.status < 300 || response.status >= 400) return {};
     let next;
     try { next = target(source, response); } catch { /* Destinazione non ammessa. */ }
@@ -81,13 +114,20 @@ async function observe(source, pool, get, log) {
   if (!primary.next) {
     const reserves = await Promise.all(pool.slice(1).map((origin, i) => inspect(origin, i + 1)));
     const moves = reserves.filter(row => row.next);
-    if (!moves.length) return {};
     if (primary.ambiguous || reserves.some(row => row.ambiguous || row.active) ||
         moves.some(row => row.next !== moves[0].next)) {
-      log('indicazioni discordanti');
+      if (moves.length) log('indicazioni discordanti');
       return {};
     }
     candidate = moves[0];
+    if (!candidate) {
+      // Solo il feed pubblico offerto dal catalogo WordPress principale.
+      // Un feed attivo non convalida la home e non basta per una rotazione.
+      if (!allowFeed || source !== 'eurostreaming' || !wordPressEuro(pool[0]) ||
+          primary.skipFeed || reserves.some(row => row.skipFeed)) return {};
+      candidate = await feedMove(source, pool, get, log);
+      if (!candidate) return {};
+    }
   }
 
   const { next } = candidate;
@@ -146,8 +186,8 @@ async function discover(pools, read, pause = delay, log = console.log) {
       if (first.active) return;
       if (first.next) {
         await pause(15000);
-        const second = await observe(source, pool, get, report);
-        if (first.origin === second.origin && first.next === second.next) {
+        const second = await observe(source, pool, get, report, !!first.feed);
+        if (first.feed === second.feed && first.origin === second.origin && first.next === second.next) {
           confirmed[source] = first.next;
           return report('nuova origine confermata ' + first.next);
         }

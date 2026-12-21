@@ -55,11 +55,11 @@ test('la lista non si sposta per guasti, blocchi, redirect temporanei, altri ser
     const calls = [];
     const result = await discover(pools, async url => {
       calls.push(url);
-      if (url === series + '/') throw new Error('offline');
+      if (url.startsWith(series + '/')) throw new Error('offline');
       return response;
     }, pause, silent);
     assert.deepEqual(result, {});
-    const expected = [from + '/', series + '/'];
+    const expected = [from + '/', series + '/', series + '/feed/'];
     if (response !== main) expected.push(old + '/');
     assert.deepEqual(calls.sort(), expected.sort());
   }
@@ -192,4 +192,75 @@ test('diagnostica per fase senza dati delle richieste, con nessuna pubblicazione
     assert.ok(lines.includes('eurostreaming · archivio · HTTP 403'));
     assert.doesNotMatch(lines.join(' '), /segreto/);
   }
+});
+
+const rss = forum + '/feed/';
+const denied = { status: 403 };
+const channel = '<?xml version="1.0"?><rss version="2.0"><channel>' +
+  '<title>euroStreaming :: Serie TV e Film in Streaming</title><link>' + forum + '</link>' +
+  '<atom:link href="' + rss + '" rel="self" type="application/rss+xml" />' +
+  '<item><title>Serie</title></item></channel></rss>';
+
+async function feedCheck(feed, primary = denied, reserve = denied) {
+  const calls = [], logs = [], waits = [];
+  const result = await discover(current, async (url, opts) => {
+    if (url === from + '/') return main;
+    calls.push(url);
+    assert.equal(opts.maxRedirects, 0);
+    if (url === forum + '/') return typeof primary === 'function' ? primary(waits.length) : primary;
+    if (url === series + '/') return reserve;
+    if (url === rss) return typeof feed === 'function' ? feed(waits.length) : feed;
+    return wordpress(new URL(url).origin);
+  }, async ms => waits.push(ms), line => logs.push(line));
+  return { calls, logs, result, waits };
+}
+
+test('due redirect permanenti del feed richiedono anche due conferme da home e archivio', async () => {
+  const { calls, result, waits } = await feedCheck(round => move(nextEuro + '/feed/', round ? 308 : 301));
+  const check = [rss, nextEuro + '/', nextEuro + '/category/serie-tv-archive/'];
+  assert.deepEqual(calls, [forum + '/', series + '/', ...check, ...check]);
+  assert.deepEqual(waits, [15000]);
+  assert.deepEqual(result, { [euro]: nextEuro });
+});
+
+test('la diagnostica RSS riconosce solo il canale della fonte e non usa mai i link XML', async () => {
+  for (const xml of [channel, channel.replace('euroStreaming ::', 'Altro ::'), channel.replace(forum, series),
+    channel.replace(rss, series + '/feed/'), channel.replace('rel="self"', 'rel="alternate"'),
+    channel.replace('<title>', '<item><title>'), '<html>euroStreaming</html>']) {
+    const { result, logs, calls } = await feedCheck(ok(xml));
+    assert.deepEqual(result, {});
+    assert.deepEqual(calls, [forum + '/', series + '/', rss]);
+    assert.equal(logs.includes('eurostreaming · RSS · canale riconosciuto'), xml === channel);
+  }
+});
+
+test('un feed negato, un redirect temporaneo o un URL con dati estranei non attivano altre richieste', async () => {
+  for (const response of [denied, { status: 429 }, { status: 451 }, move(nextEuro + '/feed/', 302),
+    move(nextEuro + '/'), move(nextEuro + '/feed/?token=segreto'), move(nextEuro + '/feed/#segreto'),
+    move('https://segreto@eurostreaming.uno/feed/'), move('https://evrstrmng.uno/feed/'),
+    move('http://eurostreaming.uno/feed/'), move('https://esterno.invalid/feed/'), move(series + '/feed/')]) {
+    const { calls, result, logs } = await feedCheck(response);
+    assert.deepEqual(result, {});
+    assert.deepEqual(calls, [forum + '/', series + '/', rss]);
+    assert.doesNotMatch(logs.join(' '), /segreto/);
+  }
+});
+
+test('niente consultazione RSS in presenza di limiti o di altre indicazioni dai domini noti', async () => {
+  for (const response of [{ status: 401 }, { status: 429 }, { status: 451 }, move(series), wordpress(forum)]) {
+    const { calls, result } = await feedCheck(move(nextEuro + '/feed/'), response);
+    assert.deepEqual(result, {});
+    assert.ok(!calls.includes(rss));
+  }
+  for (const response of [{ status: 429 }, { status: 451 }, wordpress(series)]) {
+    const { calls, result } = await feedCheck(move(nextEuro + '/feed/'), denied, response);
+    assert.deepEqual(result, {});
+    assert.ok(!calls.includes(rss));
+  }
+});
+
+test('lo stesso dominio indicato una volta dal feed e una dalla home non è sufficiente', async () => {
+  const { result, calls } = await feedCheck(move(nextEuro + '/feed/'), round => round ? move(nextEuro) : { status: 503 });
+  assert.deepEqual(result, {});
+  assert.equal(calls.filter(url => url === rss).length, 1);
 });
