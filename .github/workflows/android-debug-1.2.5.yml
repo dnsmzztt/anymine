@@ -1,0 +1,75 @@
+name: APK di prova Google TV 1.2.5
+on:
+  push:
+    branches: [codex/android-debug-1.2.5]
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 428c82bc622adc512e722d2fb8d8a703e3de2e5a
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepara Node per Android
+        run: |
+          if ! command -v bsdtar; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libarchive-tools
+          fi
+          mkdir -p "$RUNNER_TEMP/anymine-bin"
+          ln -s "$(command -v bsdtar)" "$RUNNER_TEMP/anymine-bin/tar"
+          PATH="$RUNNER_TEMP/anymine-bin:$PATH" node android/fetch-node.js
+      - name: Prepara Java e gli strumenti Android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          java -version
+          sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          printf 'sdk.dir=%s\ncmake.dir=%s/cmake/3.22.1\n' "$ANDROID_HOME" "$ANDROID_HOME" >android/local.properties
+      - name: Compila la versione di prova
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew :app:assembleDebug --no-daemon --console=plain
+      - name: Controlla versione, modalità TV, librerie native e interfaccia
+        run: |
+          set -euo pipefail
+          apk=AnyMine-1.2.5-GoogleTV-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='it.anymine.app' versionCode='10205' versionName='1.2.5'" badging.txt
+          grep -F "targetSdkVersion:'35'" badging.txt
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > manifest.txt
+          grep -F 'android.intent.category.LEANBACK_LAUNCHER' manifest.txt
+          unzip -Z1 "$apk" > contents.txt
+          for arch in armeabi-v7a arm64-v8a x86_64; do
+            for lib in libnative-lib.so libnode.so libc++_shared.so; do
+              grep -Fx "lib/$arch/$lib" contents.txt
+            done
+          done
+          for file in main.js server.js public/index.html public/tv.js public/tv.css public/player-extras.js; do
+            grep -Fx "assets/nodejs-project/$file" contents.txt
+          done
+          if grep -F 'assets/nodejs-project/public/anymine/' contents.txt; then exit 1; fi
+          sha256sum "$apk" | tee "$apk.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: AnyMine-GoogleTV-debug
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            AnyMine-1.2.5-GoogleTV-debug.apk
+            AnyMine-1.2.5-GoogleTV-debug.apk.sha256
