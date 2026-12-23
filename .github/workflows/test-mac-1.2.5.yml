@@ -28,12 +28,18 @@ jobs:
       - name: Layout
         run: |
           if ! npm run test:desktop:layout > "$RUNNER_TEMP/layout.log" 2>&1; then
-            tail -35 "$RUNNER_TEMP/layout.log" | sed 's/^/::error::/'
+            tail -35 "$RUNNER_TEMP/layout.log" | tr '\n' ' ' | sed 's/^/::error::/'
             exit 1
           fi
           cat "$RUNNER_TEMP/layout.log"
-      - if: ${{ !cancelled() }}
-        run: npm run test:desktop:isolation
+      - name: Isolamento dei video
+        if: ${{ !cancelled() }}
+        run: |
+          if ! npm run test:desktop:isolation > "$RUNNER_TEMP/isolation.log" 2>&1; then
+            tail -35 "$RUNNER_TEMP/isolation.log" | tr '\n' ' ' | sed 's/^/::error::/'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/isolation.log"
       - name: Player, caratteri e finestra
         if: ${{ !cancelled() }}
         run: ./node_modules/.bin/electron scripts/check-desktop-player.js
