@@ -31,7 +31,7 @@ I titoli della fonte precedente restano in libreria, con preferiti e progressi. 
 
 La ricerca e le righe della Home aprono una pagina completa per ogni film e serie. **Indietro** ripristina i risultati. Per una serie puoi scegliere stagione e puntata o riprendere da dove eri rimasto.
 
-Anime, Film e Serie TV usano lo stesso player, anche con **Apri file**. Puoi regolare il volume e la velocità, spostarti nella barra di avanzamento e passare a schermo intero. Usa **Spazio** per la pausa, **←** e **→** per saltare 10 secondi, **M** per l’audio e **F** per lo schermo intero. Il video può richiedere il contesto della fonte. In questo caso il processo desktop lo gestisce in una sessione isolata e nell’area di visione mostra solo il video, con i comandi di AnyMine. Se nessuna fonte fornisce un video compatibile, l’app segnala che il video non è disponibile.
+Anime, Film e Serie TV usano lo stesso player, anche con **Apri file**. Puoi regolare il volume e la velocità, spostarti nella barra di avanzamento e passare a schermo intero. Usa **Spazio** per la pausa, **←** e **→** per saltare 10 secondi, **M** per l’audio e **F** per lo schermo intero. Nell’app desktop **↑** e **↓** regolano il volume (l’app lo ricorda per i video riprodotti nella pagina) e il doppio clic sul video attiva lo schermo intero. **P** e **N** passano all’episodio precedente e successivo, i numeri da **0** a **9** saltano a un punto del video e **I** apre il video in una finestra sempre visibile, quando la fonte lo permette. Il video può richiedere il contesto della fonte. In questo caso il processo desktop lo gestisce in una sessione isolata e nell’area di visione mostra solo il video, con i comandi di AnyMine. Se nessuna fonte fornisce un video compatibile, l’app segnala che il video non è disponibile.
 
 ### Libreria condivisa
 
@@ -98,6 +98,8 @@ Il frontend è in `public/`, le integrazioni delle fonti in `sources.js` e `sour
 
 Per riprendere su un PC dove hai già clonato il progetto, salva e pubblica prima le modifiche dal PC su cui hai lavorato. Nell’altro clone esegui `git pull --ff-only` con la copia di lavoro pulita, poi `npm ci` se sono cambiate le dipendenze.
 
+Per lavorare sull’interfaccia senza contattare le fonti usa i titoli inventati della demo. `npm run demo` apre la versione desktop su `http://127.0.0.1:18990`. `npm run demo:android` mostra la pagina di telefono e TV: aggiungi `?tv=1` all’indirizzo e una finestra da 960 × 540 per vederla come su Google TV. La variabile `ANYMINE_DEMO_VIDEO` indica un file MP4 da usare nel player.
+
 Per verificare le modifiche esegui `npm test` su entrambi i sistemi. Su Mac, dopo la build, `npm run test:desktop:layout` controlla la navigazione, le classifiche e i menu offline. La build opzionale `npm run build:preview:mac` usa il profilo separato e crea `dist/preview/AnyMine.app` con i contenuti dimostrativi. Puoi creare la versione Windows anche da macOS. In questo caso il comando scarica e verifica il runtime Windows x64 senza sostituire quello per Mac.
 
 ```powershell
@@ -129,6 +131,12 @@ La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://githu
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
 AnyMine per Android 7 o successivo include la sezione Anime e usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`. Il telecomando gestisce la navigazione e la riproduzione.
+
+Dalla prossima build Android l’app riconosce la TV e usa un’interfaccia dedicata:
+
+- Le frecce passano da un titolo all’altro e ogni riga ricorda la posizione. **OK** premuto a lungo apre le altre azioni, come **Segna come visto** o **Preferiti**.
+- Il video parte a tutto schermo. **OK** mette in pausa, **←** e **→** cambiano posizione con salti più lunghi se tieni premuto, **↓** raggiunge i comandi e **Episodi** apre l’elenco.
+- **Indietro** nasconde prima i comandi, poi torna alla scheda e alla Home.
 
 I download continuano anche con lo schermo spento, con una notifica di avanzamento. Con **Cambia cartella** scegli la memoria del dispositivo o una chiavetta o un disco USB collegato. Android dà all'app una cartella propria su ogni disco: i download stanno in `Android/data/it.anymine.app/files/AnyMine-downloads` e vengono cancellati se disinstalli l'app.
 
@@ -177,7 +185,7 @@ Quando una serie nei preferiti ha un episodio nuovo, su **Preferiti** compare un
 
 Nelle serie con più di 24 voci, digita il numero in **Vai all’episodio**. Premi Invio per raggiungere la puntata e ancora Invio per riprodurla. Puoi indicare anche una puntata speciale come `4,5` o un numero incluso in un episodio doppio.
 
-Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio. Nel player, con il focus sul video, le frecce orizzontali spostano la riproduzione di dieci secondi. La freccia verso il basso raggiunge i controlli. Spazio e K comandano la riproduzione, M l’audio e F il fullscreen. S salta l’intro quando compare il pulsante e N passa all’episodio successivo. Esc torna alla serie. Premi `?` per vedere tutte le scorciatoie.
+Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio. Nel player, con il focus sul video, le frecce orizzontali spostano la riproduzione di dieci secondi. Nell’app desktop le frecce verticali regolano il volume e Tab raggiunge i controlli; nella versione web e su Android ci si arriva con la freccia verso il basso. Spazio e K comandano la riproduzione, M l’audio e F il fullscreen. S salta l’intro quando compare il pulsante e N passa all’episodio successivo. Esc torna alla serie. Premi `?` per vedere tutte le scorciatoie.
 
 Sul desktop trovi l’elenco degli episodi accanto al video. Sul telefono in verticale è sotto il player. Ogni riga indica se una puntata è in visione, è stata completata o ha un punto di ripresa. Puoi regolare la velocità dalla barra video e l’avanzamento automatico dal pannello Episodi.
 

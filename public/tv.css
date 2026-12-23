@@ -1,0 +1,127 @@
+/* Modalità Google TV. A 1080p la pagina misura 960×540 punti: ogni punto vale due pixel.
+   Il margine del 5% tiene i contenuti fuori dalla cornice dei televisori che tagliano i bordi. */
+.tv { --gutter: 48px; --header-height: 66px; --focus: #fff; scrollbar-width: none; }
+.tv ::-webkit-scrollbar, .tv::-webkit-scrollbar { display: none; }
+.tv *, .tv *::before, .tv *::after { backdrop-filter: none !important; }
+.tv .view { animation: none; }
+
+/* Un solo stile di focus, visibile dal divano. */
+.tv :focus { outline: 3px solid var(--focus); outline-offset: 3px; }
+.tv :is(h2, #player, .p-seek):focus { outline: none; }
+.tv :is(.btn, .action-btn):focus { background: #fff; color: #14121f; border-color: #fff; outline-offset: 2px; }
+
+/* ---------------- barra in alto ---------------- */
+.tv #topbar { position: relative; top: 0; height: var(--header-height); gap: 22px; padding-top: 10px; border: 0; background: none; }
+.tv .nav-brand img { width: 104px; }
+.tv :is(#nav, .nav-tools) { gap: 2px; }
+.tv #topbar button { flex-direction: row; min-height: 34px; padding: 0 13px; border-radius: 999px; font-size: 14px; color: #c3c8d8; }
+.tv #topbar #nav .ico, .tv #source-open .ico { display: none; }
+.tv #topbar #search-open { width: 36px; min-height: 36px; padding: 0; }
+.tv #topbar .nav-item.active { background: #ffffff1c; color: #fff; box-shadow: none; }
+.tv #topbar .nav-item.has-news::after { top: 5px; right: 4px; }
+.tv #topbar button:focus:focus:focus { background: #fff; color: #14121f; outline: none; }
+
+/* ---------------- pagine e righe ---------------- */
+.tv #main { padding: 4px var(--gutter) 56px; }
+.tv .section { margin-bottom: 22px; }
+.tv .section-head { margin-bottom: 0; min-height: 30px; }
+.tv .grid { margin-top: 12px; }
+.tv .section-head h2 { font-size: 18px; padding: 0; letter-spacing: -.02em; }
+.tv .section-head h2::before, .tv .row-controls { display: none !important; }
+.tv #resume-section .section-head::after, .tv .episode-heading::after, .tv .history-head::after {
+  content: 'Tieni premuto OK per altre azioni'; margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 500; }
+.tv .history-head::after { order: 3; width: 100%; margin: 0; }
+.tv .row { grid-auto-columns: 136px; gap: 16px; margin: 0 calc(-1 * var(--gutter)); padding: 20px var(--gutter) 12px;
+  scroll-snap-type: none; }
+.tv .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 16px; padding-top: 8px; }
+
+/* ---------------- copertine ---------------- */
+.tv .card:not(.history-row) { background: none; border: 0; border-radius: 10px; overflow: visible; transform: none; box-shadow: none; }
+.tv .card .poster-wrap { border-radius: 10px; transition: transform .16s, box-shadow .16s; }
+.tv .card :is(.fav-btn:not(.faved), .card-tools, .history-remove), .tv .badge:is(.unity, .saturn) { display: none; }
+.tv .card .fav-btn { width: 24px; height: 24px; top: 6px; right: 6px; }
+.tv .card .fav-btn .ico { width: 13px; height: 13px; }
+.tv .card .ep-overlay { padding: 14px 6px 6px; }
+.tv .badge { font-size: 9px; padding: 2px 5px; }
+.tv .card:not(.resume-card, .history-row) .meta { position: relative; padding: 9px 2px 0; }
+.tv .card .title { font-size: 13.5px; min-height: 0; -webkit-line-clamp: 1; color: #d9dce8; }
+.tv .card-facts, .tv .series-card .card-facts { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 2px; white-space: nowrap; overflow: hidden; }
+.tv :is(.card-fact, .card-extra) { font-size: 12px; font-weight: 500; color: var(--muted); }
+.tv .card-open:focus { outline: none; }
+.tv .card:focus-within { z-index: 5; }
+.tv .card:focus-within .title { color: #fff; }
+.tv .card:focus-within .poster-wrap { transform: scale(1.07); transform-origin: center bottom;
+  box-shadow: 0 0 0 3px var(--focus), 0 14px 30px #000a; }
+.tv .row .card:first-child:focus-within .poster-wrap { transform-origin: left bottom; }
+
+.tv #resume-row { grid-auto-columns: 262px; }
+.tv .card.resume-card { background: var(--card); overflow: hidden; min-height: 96px; }
+.tv .resume-poster { flex-basis: 64px; }
+.tv .resume-card .meta { padding: 10px 14px; }
+.tv :is(.resume-card, .history-row):focus-within { background: #2b3150; box-shadow: 0 0 0 3px var(--focus); }
+
+/* ---------------- in evidenza e scheda ---------------- */
+.tv .hero { min-height: 318px; margin: 0 0 20px; border-radius: 16px; box-shadow: none; }
+.tv .hero-bg { filter: brightness(.72) saturate(1.05); }
+.tv .hero-content { padding: 28px 32px; max-width: 70%; }
+.tv .hero h1 { font-size: 34px; }
+.tv .hero-meta { font-size: 14px; margin-bottom: 16px; }
+.tv .back-btn { display: none; }
+.tv #detail-hero { margin: 0 0 22px; border-radius: 16px; }
+.tv .series-hero { min-height: 296px; padding: 26px 32px; gap: 16px; }
+.tv .series-cover { width: 108px; }
+.tv .series-heading h1 { font-size: 32px; }
+.tv .series-about { padding: 16px 32px 20px; }
+.tv #series-plot { font-size: 15px; line-height: 1.55; }
+.tv .edition-picker input:focus + span { outline: 3px solid var(--focus); outline-offset: 1px; }
+.tv .ep-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; }
+.tv .ep-item { border: 0; }
+.tv #ep-grid .ep-cell { background: var(--panel); border-radius: 10px; min-height: 52px; overflow: hidden; }
+.tv .ep-cell:focus { outline: 3px solid var(--focus); outline-offset: 0; background: #2b3150; border-radius: 10px; }
+.tv .ep-more { position: absolute; right: 0; bottom: 0; width: 1px; min-width: 0; height: 1px; padding: 0; opacity: 0; }
+
+/* ---------------- menu, finestre e avvisi ---------------- */
+.tv .popover-menu { z-index: 200; min-width: 250px; padding: 8px; }
+.tv .popover-menu button { min-height: 44px; font-size: 15px; }
+.tv .popover-menu button:focus { background: #fff; color: #14121f; outline: none; }
+.tv #toast { bottom: 30px; font-size: 15px; z-index: 210; }
+.tv #search-dialog { margin-top: 30px; }
+.tv .search-hint { display: none; }
+.tv #gq:focus { outline: none; }
+.tv .gq-item:focus { background: #2b3150; outline-offset: -3px; }
+
+/* ---------------- player ---------------- */
+/* Con una dissolvenza i comandi resterebbero non selezionabili nell'istante in cui premi una freccia. */
+.tv :is(.player-frame, #episode-panel) * { transition: none !important; }
+.tv body.watching #toast { bottom: 112px; }
+.tv body.watching { overflow: hidden; }
+.tv body.watching :is(#topbar, .watch-header) { display: none; }
+.tv body.watching #view-player { position: static; }
+.tv .player-frame { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100vh; max-width: none; max-height: none;
+  margin: 0; border: 0; border-radius: 0; box-shadow: none; aspect-ratio: auto; background: #000; }
+.tv .player-frame:not(:fullscreen) .p-top { display: flex; padding: 28px var(--gutter) 40px; }
+.tv .p-anime-title { font-size: 20px; }
+.tv .p-ep-info { font-size: 14px; }
+.tv .player-dock { --dock-gutter: var(--gutter); padding-bottom: 26px; }
+.tv .p-btnrow { gap: 8px; }
+.tv :is(.p-vol, #p-shortcuts, #p-fullscreen, #p-pip) { display: none; }
+.tv :is(.p-btn, .speed-control) { width: 42px; height: 42px; }
+.tv .p-btn:focus, .tv .speed-control:focus-within { background: #fff; color: #14121f; outline: none; }
+.tv #player-language summary:focus { background: #fff; color: #14121f; }
+.tv #player-editions button:focus { background: #fff; color: #14121f; outline: none; }
+.tv #p-episodes { display: inline-flex; width: auto; gap: 8px; padding: 0 16px; font: 650 14px/1 'Inter', system-ui, sans-serif; }
+.tv #view-player:not(:has(#queue-grid .ep-cell + *, #queue-grid .ep-item + .ep-item)) #p-episodes { display: none; }
+.tv .p-time { font-size: 14px; }
+.tv .p-seek::before, .tv .p-seek-buffered, .tv .p-seek-progress { height: 5px; }
+.tv .p-seek:focus::before { background: #ffffff80; }
+.tv .p-seek:focus .p-seek-progress::after { width: 16px; height: 16px; top: -5.5px; right: -8px; background: #fff; }
+.tv .p-seek-tip { font-size: 15px; padding: 7px 12px; }
+.tv .episode-action:focus { background: #fff; color: #14121f; outline-offset: 2px; }
+
+.tv #episode-panel { position: fixed; z-index: 110; inset: 0 0 0 auto; width: 340px; margin: 0; padding: 28px 30px 24px 18px;
+  display: flex; flex-direction: column; border: 0; border-radius: 0; background: #11131df5; contain: none;
+  transform: translateX(100%); visibility: hidden; transition: transform .2s, visibility .2s; }
+.tv .tv-queue #episode-panel { transition: transform .2s; transform: none; visibility: visible; box-shadow: -20px 0 60px #000a; }
+.tv #queue-grid { flex: 1; height: 0; max-height: none; min-height: 0; padding: 4px; scrollbar-gutter: auto; }
+.tv .queue-auto input:focus { outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tv * { transition: none !important; } }

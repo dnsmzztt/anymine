@@ -31,7 +31,7 @@ function copyApp(bundle, extraFiles = [], preview = false) {
   for (const name of [
     'package.json', 'AVVISO.md', 'server.js', 'sources.js', 'source-domains.js', 'source-pools.json', 'catalog-parser.js', 'streaming-community.js', 'store.js', 'downloads',
     'desktop/catalog-client.js', 'desktop/online-player.js', 'desktop/media-surface.js', 'desktop/player-fullscreen.js', 'preview-browse.js', 'preview-details.js',
-    'desktop/main.js', 'desktop/profile.js', 'desktop/preload.js', 'desktop/updater.js', 'desktop/update-feed.js',
+    'desktop/main.js', 'desktop/profile.js', 'desktop/preload.js', 'desktop/window-state.js', 'desktop/updater.js', 'desktop/update-feed.js',
     'desktop/update-installer.js', 'public', ...extraFiles,
   ]) {
     fs.cpSync(path.join(root, name), path.join(bundle, name), {

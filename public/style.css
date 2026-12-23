@@ -917,6 +917,16 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 .p-seek-progress { background: linear-gradient(90deg,#9673ed,#c6b7ff); }
 .p-seek-progress::after { content: ''; position: absolute; right: -4px; top: -2px; width: 8px; height: 8px;
   border-radius: 50%; background: #efeafa; }
+.p-btn[hidden] { display: none; }
+.p-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+#p-rewind svg, #p-forward svg { width: 23px; height: 23px; }
+#p-time { margin-left: 6px; }
+.p-seek-tip { position: absolute; bottom: 100%; left: 0; transform: translateX(-50%); padding: 5px 9px; border-radius: 8px;
+  background: #171b27f2; border: 1px solid #ffffff30; color: #f5f4fb; font-size: 12px; font-weight: 650; line-height: 1.2;
+  font-variant-numeric: tabular-nums; pointer-events: none; }
+.p-seek-tip[hidden] { display: none; }
+@media (max-width: 720px) { .p-episode, #p-pip { display: none; } }
+@media (max-width: 480px) { .p-jump { display: none; } }
 .p-vol input[type="range"] { width: clamp(42px,6vw,72px); height: 4px; accent-color: #b6a3ee; }
 .p-time { margin-left: 0; color: #dedde7; white-space: nowrap; }
 .player-frame:fullscreen { inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;

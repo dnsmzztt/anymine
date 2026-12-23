@@ -2186,7 +2186,7 @@ function init() {
   }, true);
   const overlay = navigator.windowControlsOverlay;
   if (overlay) {
-    const syncTitlebar = () => document.documentElement.classList.toggle('desktop-shell', overlay.visible);
+    const syncTitlebar = () => document.documentElement.classList.toggle('desktop-shell', overlay.visible && !document.documentElement.classList.contains('tv'));
     syncTitlebar();
     overlay.addEventListener('geometrychange', syncTitlebar);
   }

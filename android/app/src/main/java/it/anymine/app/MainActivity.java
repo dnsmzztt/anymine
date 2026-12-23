@@ -82,7 +82,8 @@ public class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " AnyMineAndroid/" + BuildConfig.VERSION_NAME);
+        settings.setUserAgentString(settings.getUserAgentString() + " AnyMineAndroid/" + BuildConfig.VERSION_NAME
+            + (isTv() ? " AnyMineTV" : ""));
         CookieManager.getInstance().setAcceptCookie(true);
         web.addJavascriptInterface(new Bridge(), "anyMineAndroid");
         web.setWebViewClient(new Client());

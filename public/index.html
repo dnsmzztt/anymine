@@ -9,6 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tv.css">
+<script src="/tv.js"></script>
 </head>
 <body>
 <div class="window-titlebar" aria-hidden="true">
@@ -253,9 +255,14 @@
               <div class="p-seek" id="p-seek" tabindex="0" role="slider" aria-label="Posizione video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                 <div class="p-seek-buffered" id="p-seek-buffered"></div>
                 <div class="p-seek-progress" id="p-seek-progress"></div>
+                <output class="p-seek-tip" id="p-seek-tip" aria-hidden="true" hidden></output>
               </div>
               <div class="p-btnrow">
                 <button class="p-btn" id="p-play" title="Riproduci (spazio)" aria-label="Riproduci"><svg class="ico" aria-hidden="true"><use id="p-play-use" href="/icons.svg#player-play-filled"/></svg></button>
+                <button class="p-btn p-episode" id="p-prev" type="button" title="Episodio precedente (P)" aria-label="Episodio precedente" hidden><svg class="ico" aria-hidden="true"><use href="/icons.svg#player-track-prev-filled"/></svg></button>
+                <button class="p-btn p-jump" id="p-rewind" type="button" title="Indietro di 10 secondi (←)" aria-label="Indietro di 10 secondi"><svg class="ico" aria-hidden="true"><use href="/icons.svg#rewind-backward-10"/></svg></button>
+                <button class="p-btn p-jump" id="p-forward" type="button" title="Avanti di 10 secondi (→)" aria-label="Avanti di 10 secondi"><svg class="ico" aria-hidden="true"><use href="/icons.svg#rewind-forward-10"/></svg></button>
+                <button class="p-btn p-episode" id="p-next" type="button" title="Episodio successivo (N)" aria-label="Episodio successivo" hidden><svg class="ico" aria-hidden="true"><use href="/icons.svg#player-track-next-filled"/></svg></button>
                 <div class="p-time" id="p-time">0:00 / 0:00</div>
                 <div class="p-spacer"></div>
                 <div class="p-vol">
@@ -278,6 +285,7 @@
                     <option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option>
                   </select>
                 </label>
+                <button class="p-btn" id="p-pip" type="button" title="Riquadro in primo piano (I)" aria-label="Riquadro in primo piano" hidden><svg class="ico" aria-hidden="true"><use href="/icons.svg#picture-in-picture"/></svg></button>
                 <button class="p-btn" id="p-shortcuts" type="button" title="Scorciatoie (?)" aria-label="Scorciatoie da tastiera"><svg class="ico" aria-hidden="true"><use href="/icons.svg#keyboard"/></svg></button>
                 <button class="p-btn" id="p-fullscreen" title="Schermo intero (F)" aria-label="Schermo intero"><svg class="ico" aria-hidden="true"><use href="/icons.svg#maximize"/></svg></button>
               </div>
@@ -440,6 +448,7 @@
 <script src="/player-actions.js"></script>
 <script src="/app.js"></script>
 <script src="/app-library.js"></script>
+<script src="/player-extras.js"></script>
 <script src="/app-downloads.js"></script>
 <script src="/app-updates.js"></script>
 </body>

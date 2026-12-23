@@ -1,5 +1,7 @@
 :root {
   color-scheme: dark;
+  /* Su Windows i nomi Apple non esistono: senza Inter e Segoe i titoli finivano in Arial. */
+  --font: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --bg: #0c0e18;
   --text: #f7f8ff;
   --muted: #a8aec3;
@@ -13,7 +15,7 @@
   --card-title: 16px;
   --episode-line: var(--key);
 }
-body { font-family: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", sans-serif; }
+body { font-family: var(--font); }
 #app { min-width: 0; }
 #topbar { gap: clamp(20px, 5vw, 68px); border-bottom: none; }
 .am-landing #topbar:not(.scrolled) { background: linear-gradient(#060915ca, transparent); }
@@ -88,18 +90,21 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
 .am-shelf { padding: 20px 0 21px; }
 #am-shelves { padding: 0 var(--gutter); }
 .am-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; gap: 10px; min-height: 28px; }
-.am-heading h2, #main .section-head h2 { font: 650 clamp(18px, 2.2vw, 25px)/1.2 -apple-system, BlinkMacSystemFont, sans-serif;
+.am-heading h2, #main .section-head h2 { font: 650 clamp(18px, 2.2vw, 25px)/1.2 var(--font);
   letter-spacing: -.035em; margin: 0; padding: 0; }
 #main .section-head h2::before { content: none; }
 #view-home > .section { margin: 0 var(--gutter); padding: 18px 0 15px; }
 #view-home > .section:last-child { padding-bottom: 48px; }
 #view-home .section-head { margin: 0 0 15px; min-height: 32px; }
-#view-home .section-action { font: 500 13px/1.2 -apple-system, system-ui, sans-serif; background: transparent; padding: 0 4px; min-height: 30px;
+#view-home .section-action { font: 500 13px/1.2 var(--font); background: transparent; padding: 0 4px; min-height: 30px;
   color: #c6c3db; border: 0; }
 #view-home .section-action:hover { color: white; }
 #view-home #releases-open::after { content: none; }
 #view-home .row:not(#resume-row) { grid-auto-columns: calc((100% - (var(--poster-count) - 1) * var(--shelf-gap)) / var(--poster-count));
   gap: var(--shelf-gap); padding: 0; scrollbar-width: none; scroll-snap-type: x mandatory; scroll-padding-inline: 0; }
+/* Tutte le righe hanno le frecce: la barra restava visibile solo in Continua a guardare. */
+#view-home #resume-row { scrollbar-width: none; }
+#view-home .row::-webkit-scrollbar { display: none; }
 #main .card:has(> .poster-wrap) { background: transparent; border: none; box-shadow: none; transform: none;
   scroll-snap-align: start; border-radius: var(--radius) var(--radius) 0 0; min-width: 0; }
 #main .card .poster-wrap { border-radius: var(--radius); }
@@ -118,6 +123,9 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
 #main .btn.primary { color: #12131f; background: #f6f5fb; }
 #main .btn.ghost { border-color: #ffffff30; background: #ffffff0f; }
 #main .btn.ghost:hover { background: #ffffff20; }
+/* Sui monitor grandi più copertine, invece di copertine più grandi. */
+@media (min-width: 1700px) { :root { --poster-count: 8; } }
+@media (min-width: 2300px) { :root { --poster-count: 10; } }
 @media (max-width: 1050px) { :root { --poster-count: 5; } }
 @media (max-width: 840px) { :root { --poster-count: 4; } }
 @media (max-width: 680px) { :root { --poster-count: 3; --card-title: 14px; } }

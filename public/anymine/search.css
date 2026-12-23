@@ -22,7 +22,7 @@
 #am-results .am-search-anime {
   display: none;
   margin: 12px 0 15px;
-  font: 650 clamp(18px, 2.2vw, 25px)/1.2 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: 650 clamp(18px, 2.2vw, 25px)/1.2 var(--font);
   letter-spacing: -.035em;
 }
 #am-results:has(+ #results-grid:not(:empty)) .am-search-anime { display: block; }

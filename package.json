@@ -9,6 +9,8 @@
     "test": "node --test",
     "start": "node server.js",
     "desktop": "electron .",
+    "demo": "node scripts/demo-server.js",
+    "demo:android": "node scripts/demo-server.js --android",
     "build:mac": "node desktop/build-mac.js",
     "build:preview:mac": "node desktop/build-mac.js --preview",
     "test:desktop:isolation": "electron scripts/check-video-isolation.js",

@@ -1,0 +1,41 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { pick, seekStep } = require('../public/tv');
+
+const box = (id, left, top, width, height) => ({ id, rect: { left, top, right: left + width, bottom: top + height } });
+const go = (from, items, dx, dy) => pick(from.rect, items.filter(item => item !== from), dx, dy)?.id;
+
+const nav = [box('home', 170, 20, 70, 34), box('preferiti', 250, 20, 90, 34), box('cerca', 850, 20, 36, 34)];
+const hero = [box('guarda', 80, 330, 110, 42), box('dettagli', 200, 330, 100, 42)];
+const first = Array.from({ length: 8 }, (_, i) => box('a' + i, 48 + i * 278, 470, 262, 96));
+const second = Array.from({ length: 8 }, (_, i) => box('b' + i, 48 + i * 152, 640, 136, 250));
+const all = [...nav, ...hero, ...first, ...second];
+
+test('destra e sinistra restano sulla riga e si fermano ai bordi', () => {
+  assert.equal(go(first[0], all, 1, 0), 'a1');
+  assert.equal(go(first[4], all, -1, 0), 'a3');
+  assert.equal(go(first[0], all, -1, 0), undefined);
+  assert.equal(go(second[7], all, 1, 0), undefined);
+  assert.equal(go(hero[1], all, 1, 0), undefined);
+});
+
+test('su e giù raggiungono la linea più vicina senza saltare righe', () => {
+  assert.equal(go(nav[2], all, 0, 1), 'dettagli');
+  assert.equal(go(hero[0], all, 0, 1), 'a0');
+  assert.equal(go(first[1], all, 0, 1), 'b2');
+  assert.equal(go(second[0], all, 0, -1), 'a0');
+  assert.equal(go(hero[1], all, 0, -1), 'preferiti');
+  assert.equal(go(second[3], all, 0, 1), undefined);
+});
+
+test('nella griglia elementi di altezza diversa restano una sola linea', () => {
+  const grid = [box('x', 0, 0, 100, 40), box('y', 0, 60, 100, 40), box('z', 120, 70, 100, 60)];
+  assert.equal(go(grid[0], grid, 0, 1), 'y');
+  assert.equal(go(grid[1], grid, 1, 0), 'z');
+});
+
+test('tenendo premuta la freccia il salto cresce', () => {
+  assert.deepEqual([0, 3, 4, 9, 10, 50].map(seekStep), [10, 10, 30, 30, 60, 60]);
+});

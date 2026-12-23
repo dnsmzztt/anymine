@@ -15,7 +15,7 @@
       ? genres.map(value => typeof value === 'string' ? value : value?.name).filter(Boolean).slice(0, 3).join(' · ')
       : genres;
     const rating = item.rating && Number.isFinite(Number(item.rating))
-      ? '<span class="as-rating">' + icon('star-filled') + esc(String(item.rating).replace('.', ',')) + '</span>' : '';
+      ? '<span class="as-rating">' + icon('star-filled') + esc(Number(item.rating).toLocaleString('it-IT', { maximumFractionDigits: 1 })) + '</span>' : '';
     const title = window.anyCatalogItems.lookupTitle(item).trim();
     const plot = item.description || item.plot;
     return `

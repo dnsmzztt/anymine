@@ -9,10 +9,10 @@ const OUTLINE = [
   'adjustments-horizontal', 'alert-triangle', 'arrow-back-up', 'arrow-bar-to-down', 'arrow-left', 'arrows-exchange', 'check', 'checks',
   'chevron-left', 'chevron-right', 'circle', 'circle-check', 'circle-dashed', 'clock', 'cloud-download', 'database', 'dots', 'download',
   'eye-off', 'file-export', 'file-import', 'folder', 'heart', 'history', 'home', 'hourglass-low', 'keyboard', 'list',
-  'maximize', 'message-language', 'movie', 'planet', 'player-skip-forward', 'plug-connected-x', 'progress', 'refresh', 'search',
+  'maximize', 'message-language', 'movie', 'picture-in-picture', 'planet', 'player-skip-forward', 'plug-connected-x', 'progress', 'refresh', 'rewind-backward-10', 'rewind-forward-10', 'search',
   'sparkles', 'stack-2', 'star', 'trash', 'trophy', 'volume', 'volume-3', 'wifi-off', 'x',
 ];
-const FILLED = ['heart', 'player-pause', 'player-play', 'player-track-next', 'star'];
+const FILLED = ['heart', 'player-pause', 'player-play', 'player-track-next', 'player-track-prev', 'star'];
 
 const root = path.join(__dirname, '..');
 const icons = path.join(root, 'node_modules', '@tabler', 'icons', 'icons');

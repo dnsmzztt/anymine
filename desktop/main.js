@@ -66,8 +66,12 @@ async function openLibrary() {
       { role: 'windowMenu' },
     ]));
   }
+  const { screen } = require('electron');
+  const { readState, windowOptions, trackWindow } = require('./window-state');
+  const windowFile = path.join(app.getPath('userData'), 'window.json');
+  const windowState = readState(windowFile);
   mainWindow = new BrowserWindow({
-    title: productName, width: 1340, height: 850, minWidth: 360, minHeight: 320,
+    title: productName, ...windowOptions(windowState, screen.getAllDisplays().map(display => display.workArea)), minWidth: 360, minHeight: 320,
     show: false, backgroundColor: windowBackground,
     ...(windows && {
       titleBarStyle: 'hidden', roundedCorners: true, frame: false, thickFrame: true,
@@ -85,7 +89,11 @@ async function openLibrary() {
   });
   mainWindow.once('closed', unsubscribe);
   if (windows11) syncWindowCorners(mainWindow);
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  trackWindow(mainWindow, windowFile);
+  mainWindow.once('ready-to-show', () => {
+    if (windowState?.maximized) mainWindow.maximize();
+    mainWindow.show();
+  });
   if (windows) mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
