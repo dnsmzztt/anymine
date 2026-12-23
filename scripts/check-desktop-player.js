@@ -68,6 +68,7 @@ async function verify() {
     const { fonts } = await debug.sendCommand('CSS.getPlatformFontsForNode', { nodeId });
     const faces = fonts.filter(f => f.glyphCount > 0).map(f => f.familyName);
     console.log('Caratteri del titolo', faces);
+    if (process.env.GITHUB_ACTIONS) console.log('::notice::Caratteri del titolo ' + faces.join(', '));
     assert.ok(faces.length && !faces.includes('LastResort'), 'Caratteri mancanti nel titolo');
     const labels = await run(() => ['#queue-meta', '#p-time'].map(selector => {
       const el = document.querySelector(selector);
@@ -100,17 +101,29 @@ async function verify() {
   await run(() => { const video = document.querySelector('#player'); video.pause(); video.volume = .45; });
   await until(() => run(() => JSON.parse(localStorage.getItem('anymine:volume'))?.volume === .45), 'volume');
   if (mac) {
-    await run(() => document.querySelector('#player').dispatchEvent(new MouseEvent('dblclick')));
-    await until(() => run(() => document.fullscreenElement?.id === 'player-frame'), 'schermo intero video');
-    await run(() => document.querySelector('#p-fullscreen').click());
-    await until(async () => !win.isFullScreen() && await run(() => !document.fullscreenElement), 'uscita dal video');
-    await sleep(800);
-    const events = [];
-    const fullscreen = createPlayerFullscreen(win, value => events.push(value));
-    fullscreen(true);
-    await until(() => events.at(-1) === true && win.isFullScreen(), 'schermo intero nativo');
-    fullscreen(false);
-    await until(() => events.at(-1) === false && !win.isFullScreen(), 'uscita nativa');
+    const transitions = [];
+    for (const name of ['enter-full-screen', 'leave-full-screen', 'enter-html-full-screen', 'leave-html-full-screen']) {
+      win.on(name, () => transitions.push(name));
+    }
+    try {
+      await run(() => document.querySelector('#player').dispatchEvent(new MouseEvent('dblclick')));
+      await until(() => run(() => document.fullscreenElement?.id === 'player-frame'), 'schermo intero video');
+      // macOS termina il cambio di spazio dopo la notifica del documento.
+      await until(() => transitions.includes('enter-full-screen') && win.isFullScreen(), 'ingresso nello spazio macOS');
+      await run(() => document.querySelector('#p-fullscreen').click());
+      await until(() => run(() => !document.fullscreenElement), 'uscita dal video');
+      await until(() => transitions.includes('leave-full-screen') && !win.isFullScreen(), 'uscita dallo spazio macOS');
+      const events = [];
+      const fullscreen = createPlayerFullscreen(win, value => events.push(value));
+      fullscreen(true);
+      await until(() => events.at(-1) === true && win.isFullScreen(), 'schermo intero nativo');
+      fullscreen(false);
+      await until(() => events.at(-1) === false && !win.isFullScreen(), 'uscita nativa');
+    } catch (error) {
+      const frame = await run(() => document.fullscreenElement?.id || 'nessuno');
+      throw new Error(error.message + ' (elemento ' + frame + ', finestra ' + win.isFullScreen() +
+        ', eventi ' + transitions.join(', ') + ')');
+    }
     if (await run(() => document.pictureInPictureEnabled)) {
       await run(() => document.querySelector('#p-pip').click());
       await until(() => run(() => !!document.pictureInPictureElement), 'riquadro video');
