@@ -25,6 +25,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:mac
+      - name: Controlla la sessione grafica per lo schermo intero
+        run: |
+          uname -m
+          if ! pgrep -x Dock; then
+            open -g -a Dock
+            sleep 3
+          fi
+          pgrep -x Dock
+          system_profiler SPDisplaysDataType
       - name: Layout
         run: |
           if ! npm run test:desktop:layout > "$RUNNER_TEMP/layout.log" 2>&1; then

@@ -195,6 +195,8 @@ async function run() {
 }
 
 if (process.argv.includes('--video-test-child')) {
+  // La cattura di una finestra nascosta deve includere anche il piano del video.
+  if (process.platform === 'darwin') app.disableHardwareAcceleration();
   const profile = fs.mkdtempSync(path.join(process.env.ANYMINE_VIDEO_TEST_ROOT, 'session-'));
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
