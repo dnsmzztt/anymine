@@ -4,7 +4,7 @@
 // La finestra è visibile sul Mac di prova per esercitare le transizioni native.
 const { app, BrowserWindow, session, screen } = require('electron');
 const { readState, windowOptions, trackWindow } = require('../desktop/window-state');
-const { createPlayerFullscreen } = require('../desktop/player-fullscreen');
+const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen } = require('../desktop/player-fullscreen');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,7 +36,7 @@ async function verify() {
     cancel: !d.url.startsWith(origin + '/') && !/^(data:|blob:)/.test(d.url),
   }));
   function open(bounds) {
-    const win = new BrowserWindow({ ...bounds, show: false, webPreferences: {
+    const win = new BrowserWindow({ ...bounds, show: false, simpleFullscreen: useSimpleFullscreen(), webPreferences: {
       session: isolated, backgroundThrottling: false, sandbox: true, contextIsolation: true,
     } });
     trackWindow(win, file);
@@ -114,21 +114,21 @@ async function verify() {
       await until(() => run(() => document.fullscreenElement?.id === 'player-frame'), 'schermo intero video');
       // La modalità HTML può emettere solo gli eventi HTML. Lascia concludere
       // l'animazione di macOS prima di azionare il comando di uscita.
-      await until(() => transitions.includes('enter-html-full-screen') && win.isFullScreen(), 'ingresso nello spazio macOS');
+      await until(() => transitions.includes('enter-html-full-screen') && isFullscreen(win), 'schermo intero della finestra');
       await sleep(1800);
       await run(() => document.querySelector('#p-fullscreen').click());
       await until(() => run(() => !document.fullscreenElement), 'uscita dal video');
-      await until(() => transitions.includes('leave-html-full-screen') && !win.isFullScreen(), 'uscita dallo spazio macOS');
+      await until(() => transitions.includes('leave-html-full-screen') && !isFullscreen(win), 'uscita dallo schermo intero');
       await sleep(1000);
       const events = [];
       const fullscreen = createPlayerFullscreen(win, value => events.push(value));
       fullscreen(true);
-      await until(() => events.at(-1) === true && win.isFullScreen(), 'schermo intero nativo');
+      await until(() => events.at(-1) === true && isFullscreen(win), 'schermo intero nativo');
       fullscreen(false);
-      await until(() => events.at(-1) === false && !win.isFullScreen(), 'uscita nativa');
+      await until(() => events.at(-1) === false && !isFullscreen(win), 'uscita nativa');
     } catch (error) {
       const frame = await run(() => document.fullscreenElement?.id || 'nessuno');
-      throw new Error(error.message + ' (elemento ' + frame + ', finestra ' + win.isFullScreen() +
+      throw new Error(error.message + ' (elemento ' + frame + ', finestra ' + win.isFullScreen() + ', semplice ' + win.isSimpleFullScreen() +
         ', eventi ' + transitions.join(', ') + ')');
     }
     if (await run(() => document.pictureInPictureEnabled)) {
