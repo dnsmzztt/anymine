@@ -2,7 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pick, seekStep } = require('../public/tv');
+const { pick, seekStep, isTV } = require('../public/tv');
+
+test('la modalità TV si attiva con AnyMineTV o con tv=1', () => {
+  assert.equal(isTV('Mozilla/5.0 AnyMineTV', ''), true);
+  assert.equal(isTV('AnyMineTV/1.2.5', ''), true);
+  assert.equal(isTV('Mozilla/5.0', '?demo=1&tv=1'), true);
+  for (const search of ['', '?tv=0', '?tv', '?tv=false']) {
+    assert.equal(isTV('Mozilla/5.0 AnyMineAndroid', search), false);
+  }
+});
 
 const box = (id, left, top, width, height) => ({ id, rect: { left, top, right: left + width, bottom: top + height } });
 const go = (from, items, dx, dy) => pick(from.rect, items.filter(item => item !== from), dx, dy)?.id;
