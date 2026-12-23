@@ -1,0 +1,28 @@
+name: Prove desktop AnyMine 1.2.5
+on:
+  push:
+    branches: [codex/test-mac-1.2.5]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:mac
+      - run: npm run test:desktop:layout
+      - run: npm run test:desktop:isolation
+      - name: Player, caratteri e finestra
+        if: hashFiles('scripts/check-desktop-player.js') != ''
+        run: ./node_modules/.bin/electron scripts/check-desktop-player.js
