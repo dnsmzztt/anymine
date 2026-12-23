@@ -11,6 +11,16 @@ function isFullscreen(win) {
   return win.isFullScreen() || !!win.isSimpleFullScreen?.();
 }
 
+// Con il ridimensionamento HTML automatico disabilitato, Electron continua
+// a segnalare l'ingresso e l'uscita dal video. Muoviamo solo la finestra
+// che il video ha portato a schermo intero.
+function attachHtmlFullscreen(win, simple = useSimpleFullscreen()) {
+  if (!simple) return;
+  const set = createPlayerFullscreen(win, () => {}, true);
+  win.on('enter-html-full-screen', () => set(true));
+  win.on('leave-html-full-screen', () => set(false));
+}
+
 // La finestra può essere già a schermo intero prima dell'apertura del player.
 // In tal caso cambia solo l'interfaccia, senza uscire dallo spazio di macOS.
 function createPlayerFullscreen(win, onChange, simple = useSimpleFullscreen()) {
@@ -24,7 +34,8 @@ function createPlayerFullscreen(win, onChange, simple = useSimpleFullscreen()) {
       if (simple) {
         // Questa modalità è sincrona e non invia gli eventi del cambio di spazio.
         win.setSimpleFullScreen(requested);
-        owned = requested = win.isSimpleFullScreen();
+        requested = win.isSimpleFullScreen();
+        owned = requested;
         onChange(requested);
         return;
       }
@@ -61,4 +72,4 @@ function createPlayerFullscreen(win, onChange, simple = useSimpleFullscreen()) {
   };
 }
 
-module.exports = { createPlayerFullscreen, isFullscreen, useSimpleFullscreen };
+module.exports = { createPlayerFullscreen, isFullscreen, useSimpleFullscreen, attachHtmlFullscreen };
