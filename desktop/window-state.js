@@ -2,6 +2,7 @@
 
 // Ricorda dimensione e posizione della finestra fra un avvio e l'altro.
 const fs = require('node:fs');
+const { isFullscreen } = require('./player-fullscreen');
 
 const size = { width: 1340, height: 850 };
 const minimum = { width: 360, height: 320 };
@@ -37,7 +38,7 @@ function trackWindow(win, file) {
     clearTimeout(timer);
     // A schermo intero o ridotta a icona resta valido l'ultimo stato salvato: su Mac una finestra
     // a schermo intero può risultare anche ingrandita, su Windows perde l'ingrandimento.
-    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+    if (win.isDestroyed() || isFullscreen(win) || win.isMinimized()) return;
     // I limiti "normali" ignorano l'ingrandimento.
     const { x, y, width, height } = win.getNormalBounds();
     try {

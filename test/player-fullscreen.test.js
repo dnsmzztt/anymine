@@ -3,7 +3,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createPlayerFullscreen } = require('../desktop/player-fullscreen');
+const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen } = require('../desktop/player-fullscreen');
+
+test('solo macOS 26 Intel usa lo schermo intero senza cambio di spazio', () => {
+  const intel = { platform: 'darwin', arch: 'x64', getSystemVersion: () => '26.2.0' };
+  assert.equal(useSimpleFullscreen(intel), true);
+  assert.equal(useSimpleFullscreen({ ...intel, platform: 'win32' }), false);
+  assert.equal(useSimpleFullscreen({ ...intel, arch: 'arm64' }), false);
+  assert.equal(useSimpleFullscreen({ ...intel, getSystemVersion: () => '15.7' }), false);
+});
+
+test('la modalità semplice si chiude subito e rispetta una finestra già a schermo intero', () => {
+  const f = fixture();
+  let simple = false;
+  f.win.setSimpleFullScreen = enabled => { simple = enabled; };
+  f.win.isSimpleFullScreen = () => simple;
+  const set = createPlayerFullscreen(f.win, enabled => f.changes.push(enabled), true);
+  set(true);
+  assert.equal(isFullscreen(f.win), true);
+  set(false);
+  assert.equal(isFullscreen(f.win), false);
+  simple = true;
+  set(true);
+  set(false);
+  assert.equal(isFullscreen(f.win), true);
+  assert.deepEqual(f.changes, [true, false, true, false]);
+  assert.deepEqual(f.calls, []);
+});
 
 function fixture({ initial = false, synchronous = false } = {}) {
   const win = new EventEmitter();

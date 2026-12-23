@@ -68,11 +68,13 @@ async function openLibrary() {
   }
   const { screen } = require('electron');
   const { readState, windowOptions, trackWindow } = require('./window-state');
+  const { useSimpleFullscreen } = require('./player-fullscreen');
   const windowFile = path.join(app.getPath('userData'), 'window.json');
   const windowState = readState(windowFile);
   mainWindow = new BrowserWindow({
     title: productName, ...windowOptions(windowState, screen.getAllDisplays().map(display => display.workArea)), minWidth: 360, minHeight: 320,
     show: false, backgroundColor: windowBackground,
+    simpleFullscreen: useSimpleFullscreen(),
     ...(windows && {
       titleBarStyle: 'hidden', roundedCorners: true, frame: false, thickFrame: true,
       titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
