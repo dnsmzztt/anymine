@@ -1,0 +1,69 @@
+name: AnyMine 1.2.5 desktop
+on:
+  push:
+    branches: [codex/build-1.2.5]
+
+permissions:
+  contents: read
+concurrency:
+  group: anymine-desktop-1.2.5
+  cancel-in-progress: true
+env:
+  RELEASE_SHA: 6bec38f013df24c86970fcf1d5840045d44565b3
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Controlla versione e test
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(node -p "require('./package.json').version")" = 1.2.5
+          test "$(uname -m)" = arm64
+          npm ci
+          npm test
+      - name: Compila e verifica le app firmate per Mac
+        run: |
+          npm run build:mac-arm64
+          npm run build:mac-x64
+      - name: Verifica il layout e il lettore
+        run: |
+          npm run test:desktop:layout
+          npm run test:desktop:isolation
+          npm run test:desktop:player
+      - name: Controlla gli ZIP dei due Mac con la procedura di aggiornamento
+        run: |
+          ditto -c -k --norsrc --keepParent dist/AnyMine.app dist/AnyMine-1.2.5-macOS-arm64.zip
+          for arch in arm64 x64; do
+            mkdir "$RUNNER_TEMP/check-$arch"
+            node -e "require('./desktop/update-installer').prepareMac('dist/AnyMine-1.2.5-macOS-$arch.zip', process.env.RUNNER_TEMP + '/check-$arch', '1.2.5', '$arch')"
+            cmp AVVISO.md "$RUNNER_TEMP/check-$arch/AnyMine.app/Contents/Resources/app/AVVISO.md"
+          done
+      - name: Compila Windows e confronta l’eseguibile con quello verificato sul PC
+        run: |
+          npm run build:windows
+          cmp AVVISO.md dist/AnyMine/resources/app/AVVISO.md
+          cd dist
+          echo "6356bb6afc0466ac378889624f22f220bdb5cffa94bc7514117dd580dceda953  AnyMine/AnyMine.exe" | shasum -a 256 -c -
+          zip -q -X -r AnyMine-1.2.5-Windows-x64.zip AnyMine -x '*/.DS_Store' '*/._*'
+          unzip -tq AnyMine-1.2.5-Windows-x64.zip
+          shasum -a 256 AnyMine-1.2.5-*.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: desktop
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+          path: |
+            dist/AnyMine-1.2.5-*.zip
+            dist/SHA256SUMS
+            releases/1.2.5.md
