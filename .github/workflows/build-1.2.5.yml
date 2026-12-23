@@ -9,9 +9,31 @@ concurrency:
   group: anymine-desktop-1.2.5
   cancel-in-progress: true
 env:
-  RELEASE_SHA: 6bec38f013df24c86970fcf1d5840045d44565b3
+  RELEASE_SHA: 1efd549e189b510200cfa1ccac47ba2a91905c16
 
 jobs:
+  intel:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && test "$(uname -m)" = x86_64
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:mac
+      - run: npm run test:desktop:layout
+      - run: npm run test:desktop:isolation
+        if: ${{ !cancelled() }}
+      - run: npm run test:desktop:player
+        if: ${{ !cancelled() }}
+
   build:
     runs-on: macos-26
     timeout-minutes: 25
