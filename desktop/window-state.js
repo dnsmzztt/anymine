@@ -17,12 +17,18 @@ function readState(file) {
 // Un monitor scollegato non deve lasciare la finestra fuori dallo schermo: la posizione vale
 // solo se la barra del titolo resta raggiungibile, la dimensione solo se entra in un'area di lavoro.
 function windowOptions(state, areas) {
-  if (!state || state.width < minimum.width || state.height < minimum.height) return { ...size };
-  const area = areas.find(a => state.y >= a.y - 8 && state.y < a.y + a.height - 40 &&
+  const saved = state && state.width >= minimum.width && state.height >= minimum.height;
+  const area = saved && areas.find(a => state.y >= a.y - 8 && state.y < a.y + a.height - 40 &&
     Math.min(state.x + state.width, a.x + a.width) - Math.max(state.x, a.x) >= 120);
-  if (area) return { x: state.x, y: state.y, width: state.width, height: state.height };
-  const width = Math.max(...areas.map(a => a.width)), height = Math.max(...areas.map(a => a.height));
-  return { width: Math.min(state.width, width), height: Math.min(state.height, height) };
+  const display = area || areas[0] || size;
+  const initial = saved ? state : size;
+  const width = Math.min(initial.width, display.width);
+  const height = Math.min(initial.height, display.height);
+  if (!area) return { width, height };
+  // Se la risoluzione è diminuita, riporta anche il bordo della finestra nell'area utile.
+  const x = width < state.width ? area.x : state.x;
+  const y = height < state.height ? area.y : state.y;
+  return { x, y, width, height };
 }
 
 function trackWindow(win, file) {

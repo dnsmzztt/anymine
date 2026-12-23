@@ -22,6 +22,12 @@ test('con il monitor scollegato la finestra torna visibile e rientra nello scher
   assert.deepEqual(windowOptions({ x: 1880, y: 10, width: 1000, height: 700 }, [main]), { width: 1000, height: 700 });
 });
 
+test('il primo avvio e il ripristino dopo un cambio di risoluzione rispettano l’area di lavoro', () => {
+  const small = { x: 0, y: 25, width: 1024, height: 690 };
+  assert.deepEqual(windowOptions(null, [small]), { width: 1024, height: 690 });
+  assert.deepEqual(windowOptions({ x: 15, y: 33, width: 2560, height: 1440 }, [small]), small);
+});
+
 test('un file assente, rovinato o con misure assurde usa le dimensioni iniziali', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-window-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

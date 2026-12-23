@@ -80,7 +80,10 @@
     const left = Math.max(0, x);
     const right = Math.min(innerWidth, x + width);
     const start = Math.max(0, y + (idle ? 0 : top.offsetHeight));
-    const end = Math.min(innerHeight, y + height, bottom ? bottom.getBoundingClientRect().top - 6 : Infinity);
+    // La vista nativa coprirebbe il tempo che compare sopra la barra.
+    const tip = $('#p-seek-tip');
+    const end = Math.min(innerHeight, y + height, bottom ? bottom.getBoundingClientRect().top - 6 : Infinity,
+      !idle && tip.hidden === false ? tip.getBoundingClientRect().top - 2 : Infinity);
     if (right <= left || end <= start) return { hidden: true };
     return { x: left, y: start, width: right - left, height: end - start, viewport };
   }
@@ -90,7 +93,7 @@
   const size = new ResizeObserver(resize);
   for (const element of [frame, dock, $('#p-top'), $('.watch-header')]) size.observe(element);
   const visibility = new MutationObserver(resize);
-  for (const element of [dock, $('.episode-actions'), ...$$('dialog')]) {
+  for (const element of [dock, $('.episode-actions'), $('#p-seek-tip'), ...$$('dialog')]) {
     visibility.observe(element, { attributes: true, attributeFilter: ['class', 'open', 'hidden'] });
   }
   window.addEventListener('resize', resize);

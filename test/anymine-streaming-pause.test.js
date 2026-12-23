@@ -418,6 +418,14 @@ test('la superficie lascia liberi i comandi e conserva le dimensioni anche dopo 
   assert.equal(visible.y, 60);
   assert.ok(visible.y + visible.height <= 655);
   assert.equal(visible.viewport.height, 720);
+  const tip = f.select('#p-seek-tip');
+  tip.getBoundingClientRect = () => ({ top: 624 });
+  tip.hidden = false;
+  f.context.fire('resize');
+  const hovering = f.sizes.at(-1);
+  assert.ok(hovering.y + hovering.height < 624);
+  assert.deepEqual(hovering.viewport, visible.viewport);
+  tip.hidden = true;
   f.select('.player-dock').classList.add('hidden-ui');
   f.context.fire('resize');
   const idle = f.sizes.at(-1);
