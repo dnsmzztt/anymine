@@ -111,6 +111,7 @@
 }
 @media (max-width: 410px) {
   #am-browse .am-selectors { gap: 8px; }
+  #am-browse #am-genre { min-width: 128px; }
   #am-browse select { padding-inline: 9px 30px; background-position: right 8px center; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {

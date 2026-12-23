@@ -47,7 +47,11 @@ async function verify() {
   const wc = win.webContents;
   const run = fn => wc.executeJavaScript('(' + fn + ')()', true);
   await win.loadURL(origin + '/');
-  if (mac) win.show();
+  if (mac) {
+    win.show();
+    win.focus();
+    await until(() => win.isFocused(), 'attivazione della finestra');
+  }
   await until(() => run(() => !!document.querySelector('#am-online .am-catalog-card')), 'home');
   await run(async () => {
     await document.fonts.ready;
@@ -108,11 +112,14 @@ async function verify() {
     try {
       await run(() => document.querySelector('#player').dispatchEvent(new MouseEvent('dblclick')));
       await until(() => run(() => document.fullscreenElement?.id === 'player-frame'), 'schermo intero video');
-      // macOS termina il cambio di spazio dopo la notifica del documento.
-      await until(() => transitions.includes('enter-full-screen') && win.isFullScreen(), 'ingresso nello spazio macOS');
+      // La modalità HTML può emettere solo gli eventi HTML. Lascia concludere
+      // l'animazione di macOS prima di azionare il comando di uscita.
+      await until(() => transitions.includes('enter-html-full-screen') && win.isFullScreen(), 'ingresso nello spazio macOS');
+      await sleep(1800);
       await run(() => document.querySelector('#p-fullscreen').click());
       await until(() => run(() => !document.fullscreenElement), 'uscita dal video');
-      await until(() => transitions.includes('leave-full-screen') && !win.isFullScreen(), 'uscita dallo spazio macOS');
+      await until(() => transitions.includes('leave-html-full-screen') && !win.isFullScreen(), 'uscita dallo spazio macOS');
+      await sleep(1000);
       const events = [];
       const fullscreen = createPlayerFullscreen(win, value => events.push(value));
       fullscreen(true);
@@ -132,7 +139,7 @@ async function verify() {
     }
   }
   const clipped = [];
-  for (const width of [1024, 951, 721, 600, 481, 390, 360]) {
+  for (const width of [1140, 1070, 1024, 951, 721, 600, 481, 390, 360]) {
     win.setContentSize(width, 550);
     await sleep(140);
     const spill = await run(() => {
