@@ -4,7 +4,7 @@
 // La finestra è visibile sul Mac di prova per esercitare le transizioni native.
 const { app, BrowserWindow, session, screen } = require('electron');
 const { readState, windowOptions, trackWindow } = require('../desktop/window-state');
-const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen } = require('../desktop/player-fullscreen');
+const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen, attachHtmlFullscreen } = require('../desktop/player-fullscreen');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,9 +36,11 @@ async function verify() {
     cancel: !d.url.startsWith(origin + '/') && !/^(data:|blob:)/.test(d.url),
   }));
   function open(bounds) {
-    const win = new BrowserWindow({ ...bounds, show: false, simpleFullscreen: useSimpleFullscreen(), webPreferences: {
+    const win = new BrowserWindow({ ...bounds, show: false, webPreferences: {
+      disableHtmlFullscreenWindowResize: useSimpleFullscreen(),
       session: isolated, backgroundThrottling: false, sandbox: true, contextIsolation: true,
     } });
+    attachHtmlFullscreen(win);
     trackWindow(win, file);
     return win;
   }

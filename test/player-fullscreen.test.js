@@ -3,7 +3,22 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen } = require('../desktop/player-fullscreen');
+const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen, attachHtmlFullscreen } = require('../desktop/player-fullscreen');
+
+test('uscire dal video HTML ripristina la finestra Intel solo se era in modalità normale', () => {
+  for (const initial of [false, true]) {
+    const { win } = fixture({ initial });
+    let active = false;
+    win.isSimpleFullScreen = () => active;
+    win.setSimpleFullScreen = value => { active = value; };
+    attachHtmlFullscreen(win, true);
+    win.emit('enter-html-full-screen');
+    assert.equal(active, !initial);
+    win.emit('leave-html-full-screen');
+    assert.equal(active, false);
+    assert.equal(isFullscreen(win), initial);
+  }
+});
 
 test('solo macOS 26 Intel usa lo schermo intero senza cambio di spazio', () => {
   const intel = { platform: 'darwin', arch: 'x64', getSystemVersion: () => '26.2.0' };
