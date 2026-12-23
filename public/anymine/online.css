@@ -51,11 +51,11 @@ html:has(#player-frame.am-full), body:has(#player-frame.am-full),
 #player-frame.am-full .p-top { display: flex; }
 /* Con gli episodi a fianco, la barra può essere molto più stretta della finestra. */
 .p-controls { container-type: inline-size; min-width: 0; }
-@container (min-width: 500px) and (max-width: 655px) {
+@container (min-width: 460px) and (max-width: 680px) {
   .p-btnrow { gap: 1px; }
   .p-btnrow :is(.p-btn, .speed-control) { width: 34px; }
 }
-@container (max-width: 570px) {
+@container (max-width: 615px) {
   .p-vol input { display: none; }
 }
 @container (max-width: 370px) {
