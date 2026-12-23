@@ -5,7 +5,7 @@
 AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le uscite e la classifica del giorno. Ogni sezione ha la propria riga **Continua a guardare**. La ricerca riunisce le fonti e conserva i risultati disponibili anche se una fonte è temporaneamente offline.
 
 - **Anime** usa AnimeUnity e AnimeSaturn. Puoi scaricare episodi e guardarli offline.
-- **Film** e **Serie TV** usano solo StreamingCommunity per impostazione predefinita. La versione 1.2.4 conserva le preferenze esistenti.
+- **Film** e **Serie TV** usano solo StreamingCommunity per impostazione predefinita. L’aggiornamento conserva le preferenze esistenti.
 - **Novità serie TV** mostra in Home e in Serie TV i titoli aggiunti di recente da StreamingCommunity.
 - **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file.
 
@@ -108,6 +108,8 @@ npm run build:windows
 
 Trovi l’eseguibile in `dist/AnyMine/AnyMine.exe`. Per distribuirlo, comprimi l’intera cartella `dist/AnyMine/` insieme a DLL, licenze e risorse.
 
+`npm run test:desktop:player` usa il video sintetico di 45 secondi incluso nel progetto e un profilo temporaneo. Controlla la riproduzione, i comandi, i caratteri e la riapertura della finestra. Su Mac mostra la finestra per provare anche lo schermo intero e, se disponibile, il Picture-in-Picture.
+
 ### Pubblicare aggiornamenti
 
 Usa una versione numerica `X.Y.Z` nei file npm, nelle build e nel tag `vX.Y.Z`. Su Apple Silicon usa questi comandi per preparare i tre archivi. La build Intel crea e verifica direttamente il suo ZIP.
@@ -126,7 +128,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.4 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.5 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
