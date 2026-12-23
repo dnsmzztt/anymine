@@ -9,7 +9,7 @@ concurrency:
   group: anymine-desktop-1.2.5
   cancel-in-progress: true
 env:
-  RELEASE_SHA: 1efd549e189b510200cfa1ccac47ba2a91905c16
+  RELEASE_SHA: 428c82bc622adc512e722d2fb8d8a703e3de2e5a
 
 jobs:
   intel:
@@ -35,7 +35,7 @@ jobs:
         if: ${{ !cancelled() }}
 
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
