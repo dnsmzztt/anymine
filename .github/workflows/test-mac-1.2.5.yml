@@ -8,7 +8,11 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -21,8 +25,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:mac
-      - run: npm run test:desktop:layout
-      - run: npm run test:desktop:isolation
+      - name: Layout
+        run: |
+          if ! npm run test:desktop:layout > "$RUNNER_TEMP/layout.log" 2>&1; then
+            tail -35 "$RUNNER_TEMP/layout.log" | sed 's/^/::error::/'
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/layout.log"
+      - if: ${{ !cancelled() }}
+        run: npm run test:desktop:isolation
       - name: Player, caratteri e finestra
-        if: hashFiles('scripts/check-desktop-player.js') != ''
+        if: ${{ !cancelled() }}
         run: ./node_modules/.bin/electron scripts/check-desktop-player.js
