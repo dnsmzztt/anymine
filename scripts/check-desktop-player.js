@@ -36,7 +36,9 @@ async function verify() {
     cancel: !d.url.startsWith(origin + '/') && !/^(data:|blob:)/.test(d.url),
   }));
   function open(bounds) {
-    const win = new BrowserWindow({ ...bounds, show: false, webPreferences: {
+    const win = new BrowserWindow({ ...bounds, show: false,
+      simpleFullscreen: mac && process.arch === 'x64' && process.getSystemVersion().startsWith('26.'),
+      webPreferences: {
       session: isolated, backgroundThrottling: false, sandbox: true, contextIsolation: true,
     } });
     trackWindow(win, file);
@@ -128,7 +130,7 @@ async function verify() {
       await until(() => events.at(-1) === false && !win.isFullScreen(), 'uscita nativa');
     } catch (error) {
       const frame = await run(() => document.fullscreenElement?.id || 'nessuno');
-      throw new Error(error.message + ' (elemento ' + frame + ', finestra ' + win.isFullScreen() +
+      throw new Error(error.message + ' (elemento ' + frame + ', finestra ' + win.isFullScreen() + ', semplice ' + win.isSimpleFullScreen() +
         ', eventi ' + transitions.join(', ') + ')');
     }
     if (await run(() => document.pictureInPictureEnabled)) {

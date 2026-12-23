@@ -124,6 +124,7 @@ function measure() {
     ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
     const available = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const clipped = [...field.options].filter(o => ctx.measureText(o.textContent).width > available).map(o => o.textContent);
+    if (innerWidth <= 390) console.log(id, rect.left, rect.width, available, Math.max(...[...field.options].map(o => ctx.measureText(o.textContent).width)), ctx.font);
     return { id, clipped, right: rect.right, left: rect.left, top: rect.top, height: rect.height,
       inset: parseFloat(style.paddingRight), arrow: style.appearance === 'none' && style.backgroundImage.includes('chevron.svg') };
   });
