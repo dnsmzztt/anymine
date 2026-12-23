@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-26]
+        os: [macos-26-intel, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -51,4 +51,9 @@ jobs:
           cat "$RUNNER_TEMP/isolation.log"
       - name: Player, caratteri e finestra
         if: ${{ !cancelled() }}
-        run: ./node_modules/.bin/electron scripts/check-desktop-player.js
+        run: |
+          if [[ "${{ matrix.os }}" = macos-26-intel ]]; then
+            ./node_modules/.bin/electron --disable-gpu scripts/check-desktop-player.js
+          else
+            ./node_modules/.bin/electron scripts/check-desktop-player.js
+          fi
