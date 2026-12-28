@@ -2,6 +2,7 @@
 
 // Ricorda dimensione e posizione della finestra fra un avvio e l'altro.
 const fs = require('node:fs');
+const { isFullscreen } = require('./player-fullscreen');
 
 const size = { width: 1340, height: 850 };
 const minimum = { width: 360, height: 320 };
@@ -17,12 +18,18 @@ function readState(file) {
 // Un monitor scollegato non deve lasciare la finestra fuori dallo schermo: la posizione vale
 // solo se la barra del titolo resta raggiungibile, la dimensione solo se entra in un'area di lavoro.
 function windowOptions(state, areas) {
-  if (!state || state.width < minimum.width || state.height < minimum.height) return { ...size };
-  const area = areas.find(a => state.y >= a.y - 8 && state.y < a.y + a.height - 40 &&
+  const saved = state && state.width >= minimum.width && state.height >= minimum.height;
+  const area = saved && areas.find(a => state.y >= a.y - 8 && state.y < a.y + a.height - 40 &&
     Math.min(state.x + state.width, a.x + a.width) - Math.max(state.x, a.x) >= 120);
-  if (area) return { x: state.x, y: state.y, width: state.width, height: state.height };
-  const width = Math.max(...areas.map(a => a.width)), height = Math.max(...areas.map(a => a.height));
-  return { width: Math.min(state.width, width), height: Math.min(state.height, height) };
+  const display = area || areas[0] || size;
+  const initial = saved ? state : size;
+  const width = Math.min(initial.width, display.width);
+  const height = Math.min(initial.height, display.height);
+  if (!area) return { width, height };
+  // Se la risoluzione è diminuita, riporta anche il bordo della finestra nell'area utile.
+  const x = width < state.width ? area.x : state.x;
+  const y = height < state.height ? area.y : state.y;
+  return { x, y, width, height };
 }
 
 function trackWindow(win, file) {
@@ -31,7 +38,7 @@ function trackWindow(win, file) {
     clearTimeout(timer);
     // A schermo intero o ridotta a icona resta valido l'ultimo stato salvato: su Mac una finestra
     // a schermo intero può risultare anche ingrandita, su Windows perde l'ingrandimento.
-    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+    if (win.isDestroyed() || isFullscreen(win) || win.isMinimized()) return;
     // I limiti "normali" ignorano l'ingrandimento.
     const { x, y, width, height } = win.getNormalBounds();
     try {

@@ -34,14 +34,15 @@
 
   // Tenendo premuta la freccia il salto cresce: 10 secondi, poi 30, poi un minuto.
   const seekStep = presses => presses < 4 ? 10 : presses < 10 ? 30 : 60;
+  const isTV = (agent, search) => /\bAnyMineTV\b/.test(agent) || new URLSearchParams(search).get('tv') === '1';
 
   if (typeof module !== 'undefined') {
-    module.exports = { pick, seekStep };
+    module.exports = { pick, seekStep, isTV };
     return;
   }
 
   const root = document.documentElement;
-  if (!/ AnyMineTV(?: |$)/.test(navigator.userAgent) && !new URLSearchParams(location.search).has('tv')) return;
+  if (!isTV(navigator.userAgent, location.search)) return;
   root.classList.add('tv');
 
   const directions = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };

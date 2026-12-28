@@ -68,6 +68,7 @@ async function openLibrary() {
   }
   const { screen } = require('electron');
   const { readState, windowOptions, trackWindow } = require('./window-state');
+  const { useSimpleFullscreen, attachHtmlFullscreen } = require('./player-fullscreen');
   const windowFile = path.join(app.getPath('userData'), 'window.json');
   const windowState = readState(windowFile);
   mainWindow = new BrowserWindow({
@@ -79,9 +80,11 @@ async function openLibrary() {
       autoHideMenuBar: true, icon: path.join(__dirname, 'AnyMine.ico'),
     }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      disableHtmlFullscreenWindowResize: useSimpleFullscreen(),
       additionalArguments: ['--anymine-catalog', ...(updatesEnabled ? ['--anymine-updates'] : [])],
       preload: path.join(__dirname, 'preload.js') },
   });
+  attachHtmlFullscreen(mainWindow);
   if (updatesEnabled) require('./updater').attachUpdater({ app, ipcMain, win: mainWindow, origin });
   require('./online-player').attachOnline(mainWindow, origin, sources, catalogClient, server.downloads);
   const unsubscribe = sources.domains.onCatalogOrigin(address => {

@@ -124,7 +124,7 @@ function measure() {
     ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
     const available = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const clipped = [...field.options].filter(o => ctx.measureText(o.textContent).width > available).map(o => o.textContent);
-    return { id, clipped, right: rect.right, left: rect.left, top: rect.top, height: rect.height,
+    return { id, clipped, available, right: rect.right, left: rect.left, top: rect.top, height: rect.height,
       inset: parseFloat(style.paddingRight), arrow: style.appearance === 'none' && style.backgroundImage.includes('chevron.svg') };
   });
 }
@@ -377,7 +377,7 @@ app.whenReady().then(async () => {
       }
       const [genre, provider] = await read(measure);
       for (const field of [genre, provider]) {
-        assert.deepEqual(field.clipped, [], field.id + ' taglia il testo a ' + width + ' px');
+        assert.deepEqual(field.clipped, [], field.id + ' taglia il testo a ' + width + ' px, spazio utile ' + field.available);
         assert.ok(field.arrow && field.inset >= 30 && field.height >= 36, field.id + ' a ' + width + ' px');
       }
       assert.equal(genre.top, provider.top);
