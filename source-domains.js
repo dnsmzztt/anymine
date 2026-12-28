@@ -139,18 +139,30 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
 
   function rebuild(source) {
     const entry = state[source];
-    const { manual, remote } = lists[source];
+    const { manual, remote, excluded } = lists[source];
     const urls = new Set([entry.origin, ...manual, ...remote, ...basePools[source]]);
+    for (const origin of excluded) urls.delete(origin);
     for (const row of entry.pool) if (!urls.has(row.origin)) catalogs.delete(row.origin);
-    entry.pool = [...urls].filter(Boolean).map(origin => ({
-      checkedAt: 0, ok: null, ...entry.pool.find(row => row.origin === origin), origin, manual: manual.includes(origin),
-    }));
+    entry.pool = [...urls].filter(Boolean).map(origin => {
+      const previous = entry.pool.find(row => row.origin === origin);
+      const status = excluded.includes(previous?.redirectTo) ? null : previous;
+      return { checkedAt: 0, ok: null, ...status, origin, manual: manual.includes(origin) };
+    });
   }
 
   for (const source of sources) {
-    const list = lists[source] = { manual: [], remote: [] };
+    const list = lists[source] = { manual: [], remote: [], excluded: [] };
     for (const key of ['manual', 'remote']) {
       try { list[key] = readPool(source, saved?.pools?.[source]?.[key]); } catch { /* Formato precedente. */ }
+    }
+    // Le esclusioni possono accumularsi nel tempo, oltre il limite di sei candidati.
+    const excluded = saved?.pools?.[source]?.excluded;
+    if (Array.isArray(excluded)) {
+      const valid = new Set();
+      for (const value of excluded) {
+        try { valid.add(providerOrigin(source, value)); } catch { /* Ignora solo la voce non valida. */ }
+      }
+      list.excluded = [...valid];
     }
     // Per le fonti HTML un indirizzo nuovo è solo un candidato finché non vediamo il catalogo.
     let origin = paths[source] === '/' ? null : defaults[source];
@@ -163,6 +175,15 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
         }
         if (origin && !saved.pools?.[source] && !basePools[source].includes(origin)) list.manual.push(origin);
       } catch { /* Indirizzo precedente non compatibile. */ }
+    }
+    if (list.excluded.includes(origin)) {
+      origin = paths[source] === '/' ? null : [...list.manual, ...list.remote, ...basePools[source]]
+        .find(url => !list.excluded.includes(url));
+      // Un profilo incoerente non deve lasciare una fonte Anime senza indirizzo.
+      if (origin === undefined) {
+        origin = defaults[source];
+        list.excluded = list.excluded.filter(url => url !== origin);
+      }
     }
     state[source] = { origin, checkedAt: 0, ok: null, pool: [] };
     rebuild(source);
@@ -188,12 +209,14 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     }
   }
 
-  async function probe(source, initial, signal, unavailable, euroTimeout = 7500) {
+  async function probe(source, initial, signal, unavailable, euroTimeout = 7500, manual = null) {
     let origin = initial, transfer;
     const seen = new Set();
     const options = { ...probeOptions, signal };
     if (paths[source] === '/') Object.assign(options, { source, timeout: source === community ? 3000 : euroTimeout });
     while (!signal.aborted && seen.size < 4 && !seen.has(origin)) {
+      // Un reindirizzamento non può riattivare un indirizzo rimosso.
+      if (origin !== manual && lists[source].excluded.includes(origin)) return { reason: 'Indirizzo escluso' };
       // Non rientrare nel dominio appena fallito attraverso un reindirizzamento.
       if (origin === unavailable) return { reason: 'Dominio non raggiungibile' };
       seen.add(origin);
@@ -241,7 +264,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
         let result;
         // Un vecchio dominio lento non deve consumare il tempo della riserva.
         const timeout = candidates.length > 1 ? (unavailable ? 2500 : 4500) : 7500;
-        try { result = await probe(source, candidate, signal, unavailable, timeout); }
+        try { result = await probe(source, candidate, signal, unavailable, timeout, manual); }
         catch (error) { result = { reason: networkReason(error), interrupted: canFailover(error) || signal.aborted }; }
         interrupted ||= result.interrupted;
         const { origin, reason, items } = result;
@@ -258,7 +281,8 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       return first;
     }
     let origin = await attempt();
-    if (!origin && !manual && source === 'saturn' && !signal.aborted) {
+    if (!origin && !manual && source === 'saturn' && !signal.aborted &&
+        !lists[source].excluded.includes(new URL(directory).origin)) {
       try {
         const page = await read(directory, { ...probeOptions, signal });
         if (page.status === 200) {
@@ -296,9 +320,12 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     }
     if (origin) {
       let next = list;
+      if (manual === origin && list.excluded.includes(origin)) {
+        next = { ...list, excluded: list.excluded.filter(url => url !== origin) };
+      }
       if (manual && !list.manual.includes(origin) && !basePools[source].includes(origin) && !list.remote.includes(origin)) {
         if (list.manual.length >= maxOrigins) throw new Error('Puoi salvare fino a sei indirizzi personali per fonte.');
-        next = { ...list, manual: [origin, ...list.manual] };
+        next = { ...next, manual: [origin, ...list.manual] };
       }
       save(source, origin, next);
     }
@@ -382,13 +409,16 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     return schedule(source, () => {
       const removed = providerOrigin(source, candidate);
       const entry = state[source], list = lists[source];
-      if (!list.manual.includes(removed)) throw new Error('Puoi rimuovere soltanto gli indirizzi aggiunti manualmente.');
-      const active = removed === entry.origin;
-      const next = entry.pool.filter(row => row.origin !== removed);
-      const selected = next.find(row => row.ok && !row.redirectTo) || (paths[source] === '/' ? null : next[0]);
-      save(source, active ? selected?.origin || null : entry.origin,
-        { ...list, manual: list.manual.filter(origin => origin !== removed) });
-      if (active) Object.assign(entry, { ok: selected?.ok ?? null, checkedAt: selected?.checkedAt ?? 0 });
+      if (!entry.pool.some(row => row.origin === removed)) throw new Error('Indirizzo assente dalla fonte.');
+      // Ricontrolla dopo eventuali verifiche in coda, che possono aver cambiato il dominio attivo.
+      if (removed === entry.origin || entry.pool.length === 1) {
+        throw new Error('Verifica e usa un altro indirizzo prima di rimuovere questo.');
+      }
+      save(source, entry.origin, {
+        manual: list.manual.filter(url => url !== removed),
+        remote: list.remote.filter(url => url !== removed),
+        excluded: [...list.excluded, removed],
+      });
       return { ...entry };
     });
   }
@@ -427,7 +457,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
   function applyManifest(source, data) {
     if (!data?.[source]) return false;
     const list = lists[source];
-    const remote = data[source].filter(url => !basePools[source].includes(url));
+    const remote = data[source].filter(url => !basePools[source].includes(url) && !list.excluded.includes(url));
     if (JSON.stringify(list.remote) === JSON.stringify(remote)) return false;
     const entry = state[source];
     save(source, entry.origin, { ...list, remote });
@@ -475,7 +505,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     for (const row of first.pool) {
       if (row.checkedAt >= since || row.origin === first.origin) continue;
       const current = state[community];
-      if (signal.aborted || current.checkedAt !== first.checkedAt || current.origin !== first.origin) break;
+      if (signal.aborted || current.checkedAt !== first.checkedAt || current.origin !== first.origin || !current.pool.includes(row)) break;
       let result;
       try { result = await probe(community, row.origin, signal); }
       catch (error) { result = { reason: networkReason(error) }; }

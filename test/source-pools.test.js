@@ -129,11 +129,77 @@ test('vive nella copia del profilo, mantiene il formato precedente e conserva so
   const recovered = await reloaded.check('unity', { force: true });
   assert.equal(recovered.origin, first);
   assert.equal(recovered.pool.find(r => r.origin === second).ok, false);
-  await assert.rejects(reloaded.remove('unity', defaults.unity), /manualmente/);
-  await reloaded.remove('unity', first);
-  await reloaded.remove('unity', second);
+  await assert.rejects(reloaded.remove('unity', first), /altro indirizzo/);
+  const updated = createDomainRegistry(async () => unity, store.getDomains(), store.setDomain);
+  await updated.check('unity', { candidate: defaults.unity });
+  await updated.remove('unity', first);
+  await updated.remove('unity', second);
   assert.equal(store.getDomains().unity, defaults.unity);
   assert.deepEqual(store.getDomains().pools.unity.manual, []);
+  assert.deepEqual(store.getDomains().pools.unity.excluded, [first, second]);
+});
+
+test('una riserva inclusa o condivisa non ricompare dopo aggiornamento e riavvio', async () => {
+  const remote = 'https://streamingcommunity.example';
+  const added = 'https://streamingcommunity.new';
+  const calls = [], saved = { pools: {} };
+  const create = () => createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) return { status: 200, text: JSON.stringify({ ...pools, [sc]: [remote, reserve, added] }) };
+    return url.startsWith(primary) ? community : fail;
+  }, saved, (key, origin, list) => { saved[key] = origin; saved.pools[key] = list; });
+  const registry = create();
+  await registry.monitor([sc]);
+  await registry.remove(sc, remote);
+  const result = await registry.remove(sc, reserve + '/');
+  assert.equal(result.origin, primary);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.pool.map(r => r.origin), [primary, added]);
+  await assert.rejects(registry.remove(sc, reserve), /assente/);
+  await assert.rejects(registry.remove(sc, 'https://animeunity.example'), /HTTPS/);
+  calls.length = 0;
+  const restarted = create();
+  await restarted.refresh();
+  await restarted.monitor([sc]);
+  await restarted.check(sc, { force: true });
+  assert.deepEqual(restarted.state[sc].pool.map(r => r.origin), [primary, added]);
+  assert.ok(calls.includes(added + '/'));
+  assert.ok(!calls.includes(reserve + '/') && !calls.includes(remote + '/'));
+});
+
+test('un indirizzo rimosso non si riattiva con redirect, guasti o verifiche manuali fallite', async () => {
+  const saved = { pools: {} }, calls = [];
+  let valid = false;
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === manifest) return fail;
+    if (url === primary + '/') return { status: 301, headers: { location: reserve + '/' } };
+    return valid ? community : fail;
+  }, saved, (key, origin, list) => { saved[key] = origin; saved.pools[key] = list; });
+  await registry.remove(sc, reserve);
+  await assert.rejects(registry.remove(sc, primary), /altro indirizzo/);
+  assert.equal((await registry.check(sc)).ok, false);
+  assert.deepEqual(calls, [primary + '/']);
+  await assert.rejects(registry.check(sc, { candidate: reserve }), /catalogo/);
+  assert.deepEqual(saved.pools[sc].excluded, [reserve]);
+  valid = true;
+  const extra = 'https://streamingcommunity.test';
+  await registry.check(sc, { candidate: extra });
+  calls.length = 0;
+  assert.equal((await registry.failover(sc, extra, reserve + '/test')).ok, false);
+  assert.ok(!calls.includes(reserve + '/'));
+  assert.equal((await registry.check(sc, { candidate: reserve })).origin, reserve);
+  assert.deepEqual(saved.pools[sc].excluded, []);
+  assert.equal(createDomainRegistry(async () => community, saved).state[sc].origin, reserve);
+});
+
+test('se la riserva entra in uso durante la conferma il server la protegge', async () => {
+  const registry = createDomainRegistry(async url => url === reserve + '/' ? community : fail);
+  const check = registry.check(sc);
+  const remove = registry.remove(sc, reserve);
+  assert.equal((await check).origin, reserve);
+  await assert.rejects(remove, /altro indirizzo/);
+  assert.equal(registry.state[sc].origin, reserve);
 });
 
 test('il controllo automatico aggiorna la lista senza contattare Eurostreaming fino al primo utilizzo', async () => {
@@ -230,6 +296,8 @@ test('API domini valida origine e azioni, attiva o rimuove un manuale e aggiorna
   assert.equal((await request({ source:'unity', action:'check' })).status, 200);
   assert.equal((await (await request(manual)).json()).origin, 'https://animeunity.example');
   assert.equal((await (await request({ action: 'refresh' })).json()).unity.pool[0].manual, true);
+  assert.equal((await request({ ...manual, action: 'remove' })).status, 400);
+  assert.equal((await request({ source: 'unity', candidate: defaults.unity })).status, 200);
   assert.equal((await (await request({ ...manual, action: 'remove' })).json()).origin, defaults.unity);
   assert.equal((await request({ ...manual, action: 'remove' })).status, 400);
   assert.equal((await (await fetch(base + '/api/domains')).json()).unity.origin, defaults.unity);

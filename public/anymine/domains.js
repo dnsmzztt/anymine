@@ -114,10 +114,17 @@
     const status = find('#any-domain-status');
     const pending = operation && (!operation.source || operation.source === selected);
     const offline = entries[selected]?.ok === false;
-    const message = pending ? { text: operation.text } : notices.get(selected) ||
+    const message = pending ? { text: operation.text } : removing
+      ? { text: 'Rimuovere ' + new URL(removing).hostname + ' da questo dispositivo? Gli aggiornamenti automatici lo ignoreranno.' }
+      : notices.get(selected) ||
       (offline ? { kind: 'offline', text: 'Nessun catalogo raggiungibile. Verifica di nuovo o aggiungi un indirizzo.' } : notices.get('all'));
     status.dataset.kind = message?.kind || '';
     status.textContent = message?.text || '';
+  }
+
+  function canRemove(origin) {
+    const source = entries[selected];
+    return source?.pool?.length > 1 && origin !== source.origin && source.pool.some(row => row.origin === origin);
   }
 
   function addressRow(entry, current, index) {
@@ -129,14 +136,14 @@
     const when = entry.checkedAt ? ' · ' + date.format(entry.checkedAt) : '';
     const origin = esc(entry.origin);
     const host = esc(entry.origin.replace(/^https:\/\//, ''));
-    const remove = entry.manual ? `<button type="button" data-action="remove" title="Rimuovi indirizzo"
+    const remove = canRemove(entry.origin) ? `<button type="button" data-action="remove" title="Rimuovi indirizzo da questo dispositivo"
       aria-label="Rimuovi ${origin}">${icon('trash')}</button>` : '';
     const activate = active || redirect === current ? '' : `<button type="button" data-action="activate"
       aria-label="Verifica e usa ${origin}">Usa</button>`;
     return `<div class="ad-address" data-index="${index}">
       <div class="ad-address-info">
         <div class="ad-host"><strong title="${origin}">${host}</strong>
-          ${active ? '<span>' + (entry.ok === false ? 'Ultimo usato' : 'In uso') + '</span>' : ''}</div>
+          ${active ? '<span title="Per rimuoverlo, usa prima un altro indirizzo.">' + (entry.ok === false ? 'Ultimo usato' : 'In uso') + '</span>' : ''}</div>
         <small data-ok="${entry.ok}">${status}${when}</small>
       </div>
       <div class="ad-actions">${removing === entry.origin
@@ -175,6 +182,7 @@
     const anime = provider.category === 'Anime';
     const pool = entries[selected]?.pool || [];
     const current = entries[selected]?.origin;
+    if (removing && !canRemove(removing)) removing = null;
     const active = selected === state.source;
     renderSelection();
     find('#any-provider-title').textContent = provider.name;
@@ -300,14 +308,17 @@
       const result = await request(body);
       if (source) entries[source] = result;
       else entries = result;
-      if (!source || providers[source].category !== 'Anime') window.anyCatalog.refresh();
-      if ((!source || source === state.source) && state.view !== 'player') loadHome(true);
+      if (body.action !== 'remove') {
+        if (!source || providers[source].category !== 'Anime') window.anyCatalog.refresh();
+        if ((!source || source === state.source) && state.view !== 'player') loadHome(true);
+      }
       const added = source && !body.action;
       if (added && drafts.get(source) === body.candidate) {
         drafts.delete(source);
         if (selected === source) input.value = '';
       }
-      const message = !source ? 'Verifica delle fonti completata.' : body.action === 'remove' ? 'Indirizzo rimosso.'
+      const message = !source ? 'Verifica delle fonti completata.' : body.action === 'remove'
+        ? 'Indirizzo rimosso su questo dispositivo. Per riaggiungerlo usa «Verifica e usa».'
         : added ? 'Indirizzo verificato e attivato.' : result.ok ? 'Verifica completata.' : 'Nessun indirizzo raggiungibile.';
       notices.set(source || 'all', { kind: body.action === 'check' && !result.ok ? 'error' : 'success', text: message });
     } catch (error) {
@@ -320,6 +331,7 @@
       if (body.action === 'refresh' && !failed) nextCheck = Date.now() + interval;
       scheduleMonitor();
       render();
+      if (body.action === 'remove' && selected === source && modal.open) action('check').focus({ preventScroll: true });
       if (failed && modal.open) read();
     }
   }
@@ -369,7 +381,8 @@
     if (!button || button.disabled) return;
     const id = button.dataset.provider;
     if (id) return choose(id);
-    const entry = entries[selected]?.pool?.[button.closest('[data-index]')?.dataset.index];
+    const index = button.closest('[data-index]')?.dataset.index;
+    const entry = entries[selected]?.pool?.[index];
     const candidate = entry?.origin;
     switch (button.dataset.action) {
       case 'close': return modal.close();
@@ -384,15 +397,16 @@
       case 'check': return update({ source: selected, action: 'check' }, 'Verifica degli indirizzi in corso…');
       case 'activate': return update({ source: selected, candidate }, 'Verifica del catalogo in corso…');
       case 'remove':
+        if (!canRemove(candidate)) return;
         removing = candidate;
         render();
         return action('cancel')?.focus();
       case 'cancel':
         removing = null;
         render();
-        return action('remove')?.focus();
+        return find('[data-index="' + index + '"] [data-action="remove"]')?.focus();
       case 'confirm':
-        if (entry?.manual && candidate === removing) update({ source: selected, action: 'remove', candidate }, 'Rimozione in corso…');
+        if (candidate === removing && canRemove(candidate)) return update({ source: selected, action: 'remove', candidate }, 'Rimozione in corso…');
         break;
     }
   });

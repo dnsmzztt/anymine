@@ -133,9 +133,20 @@ app.whenReady().then(async () => {
   assert.ok(fs.existsSync(path.join(publicDir, 'index.html')), 'Prima esegui npm run ' + (windows ? 'build:windows' : preview ? 'build:preview:mac' : 'build:mac'));
   const isolated = session.fromPartition('filter-layout-test');
   const anime = new Map();
+  const domains = fixture('/api/domains');
   isolated.protocol.handle('https', async request => {
     const { hostname, pathname, searchParams } = new URL(request.url);
     if (hostname === 'preview.invalid' && pathname.startsWith('/api/')) {
+      if (pathname === '/api/domains') {
+        if (request.method === 'GET') return Response.json(domains);
+        const { source, action, candidate } = await request.json();
+        const entry = domains[source];
+        if (action !== 'remove' || !entry || entry.origin === candidate || !entry.pool.some(row => row.origin === candidate)) {
+          return Response.json({ error: 'Rimozione non valida' }, { status: 400 });
+        }
+        entry.pool = entry.pool.filter(row => row.origin !== candidate);
+        return Response.json(entry);
+      }
       if (pathname === '/api/preview-browse' && searchParams.get('section') === 'novita' &&
           searchParams.get('type') === 'tv' && searchParams.get('source') === 'streamingcommunity') {
         return Response.json({ source: 'streamingcommunity', ok: true, items: titles.filter(item => item.type === 'tv') });
@@ -365,11 +376,29 @@ app.whenReady().then(async () => {
       await read(() => window.anyDomains.open('streamingcommunity'));
       const clippedSources = await read(() => {
         const dialog = document.querySelector('#any-domains');
-        const nodes = dialog.querySelectorAll('[data-provider], [data-playback], .ad-priority button, .ad-heading, .ad-host, .ad-entry');
+        const nodes = dialog.querySelectorAll('[data-provider], [data-playback], .ad-priority button, .ad-heading, .ad-host, .ad-entry, .ad-address, .ad-actions');
         return [dialog, ...nodes].filter(node => node.scrollWidth > node.clientWidth + 1)
           .map(node => node.className || node.tagName);
       });
       assert.deepEqual(clippedSources, [], 'Impostazioni delle fonti tagliate a ' + width + ' px');
+      if (width === 360) {
+        const trash = '#any-addresses [data-action="remove"]';
+        await waitFor(trash);
+        assert.deepEqual(await read(() => [...document.querySelectorAll('#any-addresses .ad-address')]
+          .map(row => !!row.querySelector('[data-action="remove"]'))), [false, true]);
+        await click(trash);
+        assert.equal(await read(() => document.activeElement.dataset.action), 'cancel');
+        await click('#any-addresses [data-action="cancel"]');
+        assert.equal(await read(() => document.activeElement.dataset.action), 'remove');
+        assert.equal(await read(() => document.querySelectorAll('#any-addresses .ad-address').length), 2);
+        await click(trash);
+        await click('#any-addresses [data-action="confirm"]');
+        await waitFor('#any-addresses .ad-address:only-child');
+        assert.equal(await read(() => document.querySelector('#any-addresses strong').title), domains.streamingcommunity.origin);
+        assert.equal(domains.streamingcommunity.pool.length, 1);
+        assert.deepEqual(await activeSources(), both);
+        console.log('Rimozione della riserva, annullamento e protezione del dominio in uso verificati.');
+      }
       await click(closeSources);
       if ([1340, 900, 600, 360].includes(width)) {
         await checkDetail('film');
