@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
 const { setTimeout: wait } = require('node:timers/promises');
 const { previousName } = require('../public/profile-migration');
@@ -94,20 +95,24 @@ function createInstaller(executable = process.execPath) {
   }
   async function start() {
     const pid = String(process.pid);
+    // Un avvio tardivo di PowerShell non deve prendere in carico il tentativo successivo.
+    const attempt = mac ? '' : randomUUID();
     const args = mac ? [helper, appDir, stage, pid] :
-      [...psFlags, helper, '-AppDir', appDir, '-Stage', stage, '-ParentPid', pid];
+      [...psFlags, helper, '-AppDir', appDir, '-Stage', stage, '-ParentPid', pid, '-Attempt', attempt, '-Launch'];
+    // Su Windows PowerShell può uscire senza leggere lo script con detached.
+    // Il primo processo avvia l'installatore indipendente tramite Start-Process.
     const child = spawn(mac ? '/bin/sh' : powershell, args, {
-      cwd: stage, detached: true, stdio: 'ignore', windowsHide: true,
+      cwd: stage, detached: mac, stdio: 'ignore', windowsHide: true,
     });
     let failed = false;
     child.once('error', () => { failed = true; });
     child.unref();
-    const armed = path.join(stage, 'armed');
+    const armed = path.join(stage, mac ? 'armed' : 'armed-' + attempt);
     // PowerShell può impiegare decine di secondi ad avviarsi con l'antivirus attivo.
     // Se il sistema blocca lo script l'app corrente deve restare aperta.
     for (let i = 0; i < 600 && !failed && child.exitCode === null; i++) {
       if (fs.existsSync(armed)) {
-        fs.writeFileSync(path.join(stage, 'proceed'), '', { flag: 'wx' });
+        fs.writeFileSync(path.join(stage, 'proceed'), attempt, { flag: 'wx' });
         return;
       }
       await wait(100);

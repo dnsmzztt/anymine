@@ -1,7 +1,9 @@
 param(
   [Parameter(Mandatory)][string]$AppDir,
   [Parameter(Mandatory)][string]$Stage,
-  [Parameter(Mandatory)][int]$ParentPid
+  [Parameter(Mandatory)][int]$ParentPid,
+  [Parameter(Mandatory)][guid]$Attempt,
+  [switch]$Launch
 )
 $ErrorActionPreference = 'Stop'
 $newApp = Join-Path $Stage 'AnyMine'
@@ -10,6 +12,7 @@ $exe = Join-Path $AppDir 'AnyMine.exe'
 $stageName = [IO.Path]::GetFileName($Stage)
 $started = Join-Path $Stage 'started'
 $proceed = Join-Path $Stage 'proceed'
+$armed = Join-Path $Stage "armed-$Attempt"
 
 function Move-AppDirectory([string]$Source, [string]$Destination) {
   # Windows puo trattenere i file di Electron per qualche secondo dopo la chiusura.
@@ -42,15 +45,26 @@ function Remove-ReplacedFiles([IO.DirectoryInfo]$Old, [string]$Replacement) {
 if ($Stage -ne $PSScriptRoot -or $stageName -notmatch '^\.anymine-update-[a-zA-Z0-9]{6}$' -or
     [IO.Path]::GetDirectoryName($Stage) -ne [IO.Path]::GetDirectoryName($AppDir) -or
     ![IO.File]::Exists($exe) -or (Test-Path -LiteralPath $previous)) { exit 1 }
+if ($Launch) {
+  # Il processo avviato da Electron puo terminare insieme all'app. Solo il
+  # secondo processo segnala che e pronto e attende la chiusura della finestra.
+  $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', ('"' + $PSCommandPath + '"'), '-AppDir', ('"' + $AppDir + '"'),
+    '-Stage', ('"' + $Stage + '"'), '-ParentPid', $ParentPid, '-Attempt', $Attempt)
+  $worker = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments `
+    -WorkingDirectory $Stage -WindowStyle Hidden -PassThru
+  $worker.WaitForExit()
+  exit $worker.ExitCode
+}
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $newApp 'AnyMine.exe')).ProductVersion
 $parent = [Diagnostics.Process]::GetProcessById($ParentPid)
 $null = $parent.Handle
-[IO.File]::WriteAllText((Join-Path $Stage 'armed'), '')
+[IO.File]::WriteAllText($armed, '')
 if (!$parent.WaitForExit(60000)) { exit 1 }
 for ($i = 0; $i -lt 50 -and ![IO.File]::Exists($proceed); $i++) {
   Start-Sleep -Milliseconds 100
 }
-if (![IO.File]::Exists($proceed)) { exit 1 }
+if (![IO.File]::Exists($proceed) -or [IO.File]::ReadAllText($proceed) -cne $Attempt.ToString()) { exit 1 }
 
 # I processi secondari di Electron (GPU, rete, crashpad) possono restare attivi
 # qualche secondo dopo il principale e bloccare lo spostamento della cartella.
@@ -96,7 +110,7 @@ try {
 
 # Un problema di pulizia non deve annullare un aggiornamento riuscito.
 Remove-ReplacedFiles ([IO.DirectoryInfo]::new($previous)) $AppDir
-foreach ($file in @('armed', 'proceed', 'started', 'install-windows.ps1')) {
+foreach ($file in @("armed-$Attempt", 'proceed', 'started', 'install-windows.ps1')) {
   [IO.File]::Delete((Join-Path $Stage $file))
 }
 Set-Location -LiteralPath $AppDir

@@ -85,6 +85,8 @@ AnyMine cerca automaticamente l'ultima release stabile di GitHub all’avvio e o
 
 Tieni l’app in una posizione scrivibile. Su Windows conserva la cartella `AnyMine` dello ZIP separata dagli altri file. Su Mac sposta `AnyMine.app` in Applicazioni prima di aprirla. Preferiti e progressi sono nel profilo utente, fuori dalla cartella del programma. Il pulsante compare solo nelle app desktop distribuite.
 
+**Se su Windows ricompare «Il sistema non ha avviato l’installazione»** dopo ogni clic, chiudi AnyMine e scarica lo ZIP Windows x64 dall’[ultima release](https://github.com/dnsmzztt/anymine/releases/latest). Estrai tutta la cartella `AnyMine` in una posizione nuova e apri il nuovo `AnyMine.exe`. Se usi un collegamento, aggiornalo. L’installazione manuale serve una volta perché è la versione già aperta ad avviare l’aggiornamento. La correzione è inclusa dalla 1.2.7.
+
 ## Sviluppare su Windows e macOS
 
 Installa Git e Node.js 22.12 o successivo con npm. Apri un terminale nella cartella in cui vuoi tenere il progetto ed esegui
@@ -130,7 +132,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.6 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.7 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
