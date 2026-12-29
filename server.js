@@ -78,6 +78,7 @@ function sameOrigin(req, url) {
   return req.headers.origin === url.origin && req.headers['content-type'] === 'application/json';
 }
 
+let libraryLink;
 const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host}`); }
@@ -227,8 +228,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- watchlist ----
+    if (route === '/api/library-link' && req.method === 'GET' && libraryLink) {
+      return sendJson(res, 200, libraryLink.status());
+    }
     if (route === '/api/watchlist' && req.method === 'GET') {
-      return sendJson(res, 200, { items: store.getWatchlist() });
+      return sendJson(res, 200, { items: store.getWatchlist(), paired: libraryLink ? true : undefined });
     }
 
     if (route === '/api/watchlist' && req.method === 'POST') {
@@ -353,6 +357,15 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, err.statusCode === 400 ? 400 : 500, { error: err.message });
   }
 });
+
+if (BUILDS.includes(process.env.ANYMINE_BUILD) && process.env.ANYMINE_DATA_DIR) {
+  server.once('listening', () => {
+    try {
+      libraryLink = require('./library-link').start(process.env.ANYMINE_BUILD, process.env.ANYMINE_DATA_DIR);
+    } catch { console.warn('Abbinamento TV non disponibile. La libreria resta locale.'); }
+  });
+  server.once('close', () => libraryLink?.close());
+}
 
 if (desktopCatalog()) {
   server.on('listening', () => {

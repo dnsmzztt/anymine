@@ -36,8 +36,17 @@
   const seekStep = presses => presses < 4 ? 10 : presses < 10 ? 30 : 60;
   const isTV = (agent, search) => /\bAnyMineTV\b/.test(agent) || new URLSearchParams(search).get('tv') === '1';
 
+  // La fascia dei suggerimenti è sopra le lettere. Non spostare il focus
+  // automaticamente mentre arrivano i risultati o l'utente sta ancora scrivendo.
+  function searchJump(from, key, hasResults) {
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
+    if (from === 'suggestions') return key === 'ArrowDown' ? 'keyboard' : 'tools';
+    if (from === 'first-row' && key === 'ArrowUp') return hasResults ? 'suggestions' : 'tools';
+    if (from === 'input' || (from === 'tools' && key === 'ArrowDown')) return hasResults ? 'suggestions' : 'keyboard';
+  }
+
   if (typeof module !== 'undefined') {
-    module.exports = { pick, seekStep, isTV };
+    module.exports = { pick, seekStep, isTV, searchJump };
     return;
   }
 
@@ -48,7 +57,7 @@
   const directions = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
   const focusable = 'button:enabled, input:not([type=hidden]):enabled, select:enabled, summary, [tabindex="0"]';
   // Azioni secondarie: sulla TV si aprono con OK premuto a lungo, così il focus va da un titolo all'altro.
-  const secondary = '.row-controls *, .card .fav-btn, .card-tools *, .history-remove, .ep-more';
+  const secondary = '.row-controls *, .card .fav-btn, .card-tools *, .history-remove, .ep-more, #gq[readonly]';
   const lists = '.row, .grid, .ep-grid, #queue-grid, #history-list, #downloads-list';
   const rowMemory = new WeakMap();
   let last = null;
@@ -78,6 +87,7 @@
 
   function reveal(el, smooth = true) {
     const behavior = smooth ? 'smooth' : 'instant';
+    if (el.closest('#search-dialog')) return el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     if (el.closest('dialog, #queue-grid')) return el.scrollIntoView({ block: 'center', behavior });
     if (state.view === 'player' || el.closest('#toast')) return;
     if (el.closest('#topbar, #hero')) return window.scrollTo({ top: 0, behavior });
@@ -149,6 +159,97 @@
     const row = dy && target.closest('.row');
     const remembered = row && row !== active.closest('.row') && rowMemory.get(row);
     focus(remembered?.isConnected && visible(remembered) ? remembered : target);
+  }
+
+  // ------------------------------------------------------------------ ricerca
+
+  // La tastiera di Android TV trattiene le frecce finché non viene chiusa.
+  // Quella integrata usa lo stesso campo e la stessa ricerca live del telefono.
+  let searchKey;
+  function initTVSearch() {
+    const dialog = $('#search-dialog');
+    const input = $('#gq');
+    const results = $('#gq-results');
+    const keyboard = document.createElement('div');
+    keyboard.className = 'tv-keys';
+    keyboard.setAttribute('role', 'group');
+    keyboard.setAttribute('aria-label', 'Tastiera');
+    results.after(keyboard);
+
+    function button(label, action) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = label;
+      el.onclick = action;
+      return el;
+    }
+
+    input.readOnly = true;
+    input.addEventListener('blur', () => { input.readOnly = true; });
+    const native = button('Tastiera di sistema', () => {
+      input.readOnly = false;
+      input.focus();
+    });
+    native.id = 'tv-native-search';
+    $('#search-close').before(native);
+    input.onclick = native.onclick;
+    const hint = document.createElement('p');
+    hint.className = 'tv-search-hint';
+    results.after(hint);
+
+    function edit(value) {
+      const end = input.selectionEnd;
+      const start = value === '' && input.selectionStart === end ? Math.max(0, end - 1) : input.selectionStart;
+      input.setRangeText(value, start, end, 'end');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    for (const row of ['QWERTYUIOP', 'ASDFGHJKL⌫', "ZXCVBNM'-.", '1234567890']) {
+      for (const letter of row) {
+        const key = button(letter, () => edit(letter === '⌫' ? '' : letter.toLowerCase()));
+        if (letter === '⌫') key.setAttribute('aria-label', 'Cancella un carattere');
+        keyboard.appendChild(key);
+      }
+    }
+    keyboard.append(button('Cancella tutto', () => { input.setSelectionRange(0, input.value.length); edit(''); }),
+      button('Spazio', () => edit(' ')), button('Tutti i risultati', () => $('#search-form').requestSubmit()));
+
+    let lastKey = keyboard.firstElementChild, lastItem = null;
+    const emptyHint = 'Scrivi almeno due caratteri per vedere i suggerimenti';
+    new MutationObserver(() => {
+      if (!dialog.open) return;
+      lastKey = keyboard.firstElementChild;
+      lastItem = null;
+      hint.textContent = emptyHint;
+      lastKey.focus();
+      if (input.value) input.dispatchEvent(new Event('input', { bubbles: true }));
+    }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    dialog.addEventListener('focusin', ({ target }) => {
+      if (keyboard.contains(target)) lastKey = target;
+      if (results.contains(target)) lastItem = target;
+    });
+    input.addEventListener('input', () => {
+      lastItem = null;
+      hint.textContent = input.value.trim().length < 2 ? emptyHint : 'Ricerca…';
+    });
+
+    searchKey = (event, active) => {
+      if (!dialog.open || !dialog.contains(active)) return false;
+      const key = event.key;
+      if (input.readOnly && (key.length === 1 || key === 'Backspace')) {
+        lastKey.focus();
+        edit(key === 'Backspace' ? '' : key);
+        return true;
+      }
+      if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
+      const from = active === input ? 'input' : results.contains(active) ? 'suggestions'
+        : active.closest('#search-form') ? 'tools' : active.matches('.tv-keys > :nth-child(-n+10)') ? 'first-row' : '';
+      const item = lastItem?.isConnected ? lastItem : results.querySelector('button');
+      const destination = searchJump(from, key, !!item);
+      if (!destination) return false;
+      focus(destination === 'suggestions' ? item : destination === 'tools' ? native : lastKey);
+      return true;
+    };
   }
 
   // ------------------------------------------------------------------ OK premuto a lungo
@@ -304,6 +405,11 @@
       if (directions[event.key] || event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }
       return;
     }
+    if (searchKey?.(event, active)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (inPlayer() && !document.querySelector('dialog[open]') && playerKey(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -327,6 +433,7 @@
   // ------------------------------------------------------------------ avvio
 
   document.addEventListener('DOMContentLoaded', () => {
+    initTVSearch();
     const queue = document.createElement('button');
     queue.type = 'button';
     queue.id = 'p-episodes';

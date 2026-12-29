@@ -138,9 +138,10 @@ I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con qu
 
 AnyMine per Android 7 o successivo include la sezione Anime e usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`. Il telecomando gestisce la navigazione e la riproduzione.
 
-Dalla prossima build Android l’app riconosce la TV e usa un’interfaccia dedicata:
+La build di prova Android riconosce la TV e usa un’interfaccia dedicata.
 
 - Le frecce passano da un titolo all’altro e ogni riga ricorda la posizione. **OK** premuto a lungo apre le altre azioni, come **Segna come visto** o **Preferiti**.
+- In **Cerca**, scrivi almeno due caratteri. Dalla prima fila di lettere premi **↑** per entrare nei suggerimenti. Usa **← →** per scorrerli e **OK** per aprire il titolo. **↓** torna all’ultimo tasto. Puoi anche scegliere **Tutti i risultati** o **Tastiera di sistema**.
 - Il video parte a tutto schermo. **OK** mette in pausa, **←** e **→** cambiano posizione con salti più lunghi se tieni premuto, **↓** raggiunge i comandi e **Episodi** apre l’elenco.
 - **Indietro** nasconde prima i comandi, poi torna alla scheda e alla Home.
 
@@ -160,6 +161,22 @@ npm run build:android
 ```
 
 Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta. L'APK firmato si trova in `android/app/build/outputs/apk/release/app-release.apk` e prende la versione da `package.json`. La chiave di firma non sta nel repository: la build la legge da `~/.anymine/android/signing.properties` (con `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) o dal file indicato in `ANYMINE_ANDROID_SIGNING`. Usa sempre la stessa chiave: Android installa un aggiornamento solo se è firmato come la versione già presente. Senza la chiave originale la build di rilascio si interrompe.
+
+### Abbinare il PC alla TV per la prova locale
+
+Questa funzione richiede entrambe le build aggiornate. La versione di prova TV si compila da `android/` con `./gradlew :app:assembleDebug -PtvDebug` e usa il pacchetto separato `it.anymine.tv`. Per gli aggiornamenti di questa copia conserva la stessa chiave di debug.
+
+Con AnyMine chiusa su entrambi i dispositivi, installa la build di prova e autorizza il PC tramite ADB. Dal progetto esegui il comando seguente con l’indirizzo della TV, l’identificativo restituito da `adb devices` e il percorso assoluto della cartella `library` del profilo AnyMine su PC. Occorrono OpenSSL con `-addext` e ADB nel PATH oppure i percorsi degli eseguibili nelle variabili `OPENSSL` e `ADB`.
+
+```sh
+node scripts/pair-tv.js IP_TV DISPOSITIVO_ADB CARTELLA_LIBRERIA_PC
+```
+
+Il primo collegamento unisce i preferiti, i progressi e i titoli nascosti da **Continua a guardare** nella sezione Anime. Poi si propagano anche le rimozioni. Se un episodio è cambiato su entrambi i dispositivi, prevale il salvataggio più recente. Film, serie TV, video scaricati e impostazioni restano locali.
+
+Con entrambe le app aperte sulla stessa rete, il PC contatta la TV ogni 10 secondi. In **Preferiti** compare lo stato del collegamento. Se un dispositivo è spento, i dati si riallineano alla riconnessione. Il debug wireless si può disattivare dopo l’abbinamento.
+
+Solo la TV abbinata apre un servizio HTTPS dedicato sulla porta 18791. Entrambi i dispositivi verificano il certificato dell’altro. Il file privato `tv-pair.json` in ciascuna libreria contiene una chiave personale. Non condividerlo. Se il router cambia indirizzo alla TV, aggiorna il campo `host` in quel file sul PC con l’app chiusa. Per scollegare i dispositivi rimuovi i rispettivi file `tv-pair.json` con le app chiuse.
 
 ## Versione web
 

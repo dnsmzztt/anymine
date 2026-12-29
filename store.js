@@ -204,6 +204,28 @@ function exportBackup() {
   };
 }
 
+// La sincronizzazione legge anche le righe non riconosciute, per mantenerle sul dispositivo.
+// Il confronto e la scrittura sono sincroni come le normali modifiche dalla pagina.
+function syncLibrary(update) {
+  const current = { watchlist: readWatchlist(), progress: readProgress(), hidden: loadJson(HIDDEN_FILE, {}) };
+  if (!update) return current;
+  const next = update(current);
+  const files = { watchlist: WATCHLIST_FILE, progress: PROGRESS_FILE, hidden: HIDDEN_FILE };
+  const written = [];
+  try {
+    for (const [name, file] of Object.entries(files)) {
+      if (next[name] === current[name]) continue;
+      saveJson(file, next[name]);
+      written.push(name);
+    }
+  } catch (error) {
+    // Se ad esempio il disco è pieno, evita di lasciare una libreria aggiornata solo in parte.
+    for (const name of written) saveJson(files[name], current[name]);
+    throw error;
+  }
+  return written.length !== 0;
+}
+
 // Unisce un backup senza perdere dati: tiene il progresso più recente di ogni episodio.
 function importBackup(backup) {
   if (!IMPORT_KINDS.has(backup?.kind) || backup.version !== 1) throw new Error('Il file non è un backup di AnyMine.');
@@ -262,4 +284,5 @@ module.exports = {
   setHidden,
   exportBackup,
   importBackup,
+  syncLibrary,
 };

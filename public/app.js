@@ -396,6 +396,37 @@ async function loadWatchlist() {
   const d = await api('/api/watchlist');
   state.watchlist = d.items || [];
   refreshAnimeFavorites();
+  if (d.paired && !$('#library-pair')) followLibrary();
+}
+
+// Solo i dispositivi abbinati controllano le modifiche ricevute dall'altro schermo.
+function followLibrary() {
+  const badge = document.createElement('span');
+  badge.id = 'library-pair';
+  badge.className = 'muted';
+  $('#watchlist-count').after(badge);
+  let revision = 0, busy = false;
+  async function refresh() {
+    if (busy || document.hidden || state.view === 'player' || pendingFavorites.size) return;
+    busy = true;
+    try {
+      const link = await api('/api/library-link');
+      badge.textContent = link.online ? 'Anime · PC e TV collegati' : 'Anime · Salvataggio locale';
+      if (link.revision === revision || state.view === 'player' || document.querySelector('dialog[open]')) return;
+      const [list, positions, hidden] = await Promise.all(['/api/watchlist', '/api/progress', '/api/hidden'].map(path => api(path)));
+      if (state.view === 'player' || pendingFavorites.size) return;
+      state.watchlist = list.items;
+      state.progress = positions.progress;
+      state.hidden = hidden.hidden;
+      refreshAnimeFavorites();
+      refreshProgressViews();
+      revision = link.revision;
+    } catch { badge.textContent = 'Anime · Salvataggio locale'; }
+    finally { busy = false; }
+  }
+  document.addEventListener('visibilitychange', refresh);
+  setInterval(refresh, 4000);
+  void refresh();
 }
 
 // Ogni risposta contiene l'intera lista: applica le modifiche nell'ordine dei clic.
@@ -1137,7 +1168,13 @@ async function openDetail(item, episodeNumber) {
       toast('Questo episodio non è ancora disponibile');
     }
     renderDetail();
-    if (document.activeElement === $('#btn-back')) $('#detail-play:enabled, #detail-fav').focus({ preventScroll: true });
+    // Sulla TV il tasto Indietro è fisico. Chiudendo la ricerca il browser
+    // restituisce il focus alla lente, anche quando si è aperta una scheda.
+    const fromTVSearch = document.documentElement.classList.contains('tv') &&
+      trigger === $('#search-open') && document.activeElement === trigger;
+    if (document.activeElement === $('#btn-back') || fromTVSearch) {
+      $('#detail-play:enabled, #detail-fav')?.focus({ preventScroll: true });
+    }
   } catch (e) {
     if (state.detail !== detail || state.view !== 'detail') return;
     catalogMessage($('#detail-hero'), 'Impossibile caricare gli episodi da ' + sourceName(item.source) + '.', () => openDetail(item, episodeNumber));

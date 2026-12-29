@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pick, seekStep, isTV } = require('../public/tv');
+const { pick, seekStep, isTV, searchJump } = require('../public/tv');
 
 test('la modalità TV si attiva con AnyMineTV o con tv=1', () => {
   assert.equal(isTV('Mozilla/5.0 AnyMineTV', ''), true);
@@ -47,4 +47,23 @@ test('nella griglia elementi di altezza diversa restano una sola linea', () => {
 
 test('tenendo premuta la freccia il salto cresce', () => {
   assert.deepEqual([0, 3, 4, 9, 10, 50].map(seekStep), [10, 10, 30, 30, 60, 60]);
+});
+
+test('la ricerca TV raggiunge i titoli live con su e torna alla tastiera con giù senza conferma', () => {
+  assert.equal(searchJump('first-row', 'ArrowUp', true), 'suggestions');
+  assert.equal(searchJump('suggestions', 'ArrowDown', true), 'keyboard');
+  assert.equal(searchJump('suggestions', 'ArrowUp', true), 'tools');
+  assert.equal(searchJump('tools', 'ArrowDown', true), 'suggestions');
+  assert.equal(searchJump('input', 'ArrowDown', true), 'suggestions');
+  assert.equal(searchJump('input', 'ArrowUp', true), 'suggestions');
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Enter']) {
+    assert.equal(searchJump('suggestions', key, true), undefined);
+  }
+});
+
+test('con la ricerca ancora vuota o in attesa si passa tra tastiera e comandi senza perdere il focus', () => {
+  assert.equal(searchJump('first-row', 'ArrowUp', false), 'tools');
+  assert.equal(searchJump('tools', 'ArrowDown', false), 'keyboard');
+  assert.equal(searchJump('input', 'ArrowDown', false), 'keyboard');
+  assert.equal(searchJump('first-row', 'ArrowDown', true), undefined);
 });
