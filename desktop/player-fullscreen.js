@@ -1,10 +1,11 @@
 'use strict';
 
-// Con Electron su Intel e macOS 26 il cambio di spazio può restare in sospeso
-// anche dopo l'uscita dal video HTML. Su questa combinazione usa lo stesso spazio.
+// Su queste combinazioni il secondo ingresso può bloccarsi dopo l'uscita
+// dal video HTML. Mantieni il lettore nello stesso spazio di macOS.
 function useSimpleFullscreen(runtime = process) {
-  return runtime.platform === 'darwin' && runtime.arch === 'x64' &&
-    runtime.getSystemVersion?.().split('.')[0] === '26';
+  if (runtime.platform !== 'darwin') return false;
+  const major = runtime.getSystemVersion?.().split('.')[0];
+  return (runtime.arch === 'x64' && major === '26') || (runtime.arch === 'arm64' && major === '15');
 }
 
 function isFullscreen(win) {

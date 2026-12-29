@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createPlayerFullscreen, isFullscreen, useSimpleFullscreen, attachHtmlFullscreen } = require('../desktop/player-fullscreen');
 
-test('uscire dal video HTML ripristina la finestra Intel solo se era in modalità normale', () => {
+test('uscire dal video HTML ripristina la finestra solo se era in modalità normale', () => {
   for (const initial of [false, true]) {
     const { win } = fixture({ initial });
     let active = false;
@@ -20,12 +20,37 @@ test('uscire dal video HTML ripristina la finestra Intel solo se era in modalit�
   }
 });
 
-test('solo macOS 26 Intel usa lo schermo intero senza cambio di spazio', () => {
+test('solo macOS 26 Intel e macOS 15 Apple Silicon mantengono lo stesso spazio', () => {
   const intel = { platform: 'darwin', arch: 'x64', getSystemVersion: () => '26.2.0' };
   assert.equal(useSimpleFullscreen(intel), true);
   assert.equal(useSimpleFullscreen({ ...intel, platform: 'win32' }), false);
   assert.equal(useSimpleFullscreen({ ...intel, arch: 'arm64' }), false);
   assert.equal(useSimpleFullscreen({ ...intel, getSystemVersion: () => '15.7' }), false);
+  const apple = { platform: 'darwin', arch: 'arm64', getSystemVersion: () => '15.8.3' };
+  assert.equal(useSimpleFullscreen(apple), true);
+  assert.equal(useSimpleFullscreen({ ...apple, platform: 'win32' }), false);
+  assert.equal(useSimpleFullscreen({ ...apple, getSystemVersion: () => '14.8' }), false);
+});
+
+test('su macOS 15 Apple Silicon il lettore può rientrare dopo il video HTML', () => {
+  const simple = useSimpleFullscreen({ platform: 'darwin', arch: 'arm64', getSystemVersion: () => '15.8.3' });
+  const { win, calls } = fixture();
+  let active = false;
+  const changes = [];
+  win.isSimpleFullScreen = () => active;
+  win.setSimpleFullScreen = value => { active = value; };
+  attachHtmlFullscreen(win, simple);
+  const set = createPlayerFullscreen(win, value => changes.push(value), simple);
+  win.emit('enter-html-full-screen');
+  assert.equal(isFullscreen(win), true);
+  win.emit('leave-html-full-screen');
+  assert.equal(isFullscreen(win), false);
+  set(true);
+  assert.equal(isFullscreen(win), true);
+  set(false);
+  assert.equal(isFullscreen(win), false);
+  assert.deepEqual(changes, [true, false]);
+  assert.deepEqual(calls, []);
 });
 
 test('la modalità semplice si chiude subito e rispetta una finestra già a schermo intero', () => {
