@@ -65,7 +65,14 @@
     active = true;
     try {
       const last = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(last?.favorites) && Array.isArray(last?.progress)) base = last;
+      // Se un archivio è mancante o illeggibile, riunisci solo quella parte.
+      // Una lista vuota salvata esplicitamente resta una rimozione volontaria.
+      if (Array.isArray(last?.favorites) && Array.isArray(last?.progress)) {
+        base = {
+          favorites: window.anyCatalog.restoredFavorites ? last.favorites : [],
+          progress: window.anyProgress.restoredProgress ? last.progress : [],
+        };
+      }
     } catch { /* Primo avvio con questa origine. */ }
     document.addEventListener('anymine:favorites-changed', changed);
     document.addEventListener('visibilitychange', changed);

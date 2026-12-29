@@ -111,10 +111,12 @@
       badges + '</span></span>' : '';
   }
 
-  let saved = [];
+  let saved = [], restoredFavorites = false;
   try {
-    saved = merge(JSON.parse(localStorage.getItem(storageKey) || '[]').map(restoreItem).filter(valid).map(item =>
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    saved = merge(stored.map(restoreItem).filter(valid).map(item =>
       item.type === 'film' && item.source === 'eurostreaming' ? { ...item, sources: ['streamingcommunity'] } : item));
+    restoredFavorites = saved.length === stored.length;
   } catch { /* Nessun preferito salvato in questo profilo. */ }
 
   function entries(type = 'all', source) {
@@ -626,7 +628,7 @@
     if (state.view === 'history') renderHistory();
   });
 
-  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData,
+  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, restoredFavorites,
     importData: items => importData(items), replaceData: items => importData(items, true), isSaved, toggle, bindFavorite, open,
     back, currentType: () => detail?.item.type, returning: () => returning, loaded: (type, source) => providerOrder(type, source ? [source] : undefined).some(id => catalog.has(id)) };
 })();

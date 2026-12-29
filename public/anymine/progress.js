@@ -163,7 +163,12 @@
     return count;
   }
 
-  try { load(JSON.parse(localStorage.getItem(storageKey)), true); } catch { /* Nessun archivio valido. */ }
+  let restoredProgress = false;
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    const count = load(stored, true);
+    restoredProgress = titles.size === stored.length && count === stored.reduce((n, row) => n + row.records.length, 0);
+  } catch { /* Nessun archivio valido. */ }
 
   function remember(item, rows) {
     if (!valid(item) || item.type !== 'tv' || !Array.isArray(rows) || !rows.length) return;
@@ -365,6 +370,6 @@
   window.anyProgress = {
     metadata, save, get, latest, hide, clear, clearAll, mark, remember, summary, history, resume, resumeFor, inResume, continueWatching,
     remove: (item, season, episode) => clear(item, [{ season, episode }]),
-    exportData, importData: data => load(data, false), replaceData: data => load(data, false, true),
+    exportData, restoredProgress, importData: data => load(data, false), replaceData: data => load(data, false, true),
   };
 })();

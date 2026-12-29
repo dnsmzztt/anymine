@@ -61,8 +61,8 @@ test('il server TV rende navigabili film e serie, riservando scritture e session
   }
 });
 
-function renderer(api) {
-  const storage = new Map(), listeners = new Map();
+function renderer(api, storage = new Map()) {
+  const listeners = new Map();
   const context = vm.createContext({
     api, setTimeout, clearTimeout, refreshProgressViews() {}, state: { view: 'discover' },
     document: {
@@ -82,6 +82,31 @@ function renderer(api) {
 const film = { type: 'film', title: 'Il ritorno', source: 'streamingcommunity', year: 2020 };
 const series = { type: 'tv', title: 'La città', source: 'streamingcommunity', year: 2024 };
 const row = { season: 2, episode: 3, duration: 3600, position: 1020, completed: false, updatedAt: 123 };
+
+test('una copia locale illeggibile non cancella i dati del dispositivo abbinato', async () => {
+  const last = { favorites: [film], progress: [{ item: series, records: [row] }] };
+  for (const [favorites, progress, expected] of [
+    [undefined, '[]', { favorites: [], progress: last.progress }],
+    ['[]', '{', { favorites: last.favorites, progress: [] }],
+    ['[null]', '[{}]', { favorites: [], progress: [] }],
+    ['[]', '[]', last],
+  ]) {
+    const sent = [];
+    const ui = renderer(async (_url, { body }) => {
+      sent.push(JSON.parse(body));
+      return last;
+    }, new Map([
+      ['anymine:catalog-sync:v1', JSON.stringify(last)],
+      ['anymine:preview:catalog-favorites:v1', favorites],
+      ['anymine:preview:online-progress:v1', progress],
+    ]));
+    ui.anyCatalogSync.start();
+    await ui.anyCatalogSync.refresh();
+    assert.deepEqual(sent[0].base, expected);
+    assert.ok(ui.anyCatalog.isSaved(film));
+    assert.equal(ui.anyProgress.get(series, 2, 3).position, row.position);
+  }
+});
 
 test('la libreria del renderer riceve preferiti e progressi, propaga anche le rimozioni', async () => {
   let latest, saved = { favorites: [film], progress: [{ item: series, records: [row] }] };
