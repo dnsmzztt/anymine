@@ -112,7 +112,8 @@
   .am-strip .am-rating { font-size: 11px; top: 7px; left: 7px; }
 }
 @media (max-width: 410px) {
-  #am-browse .am-selectors { gap: 8px; width: calc(100% + 24px); margin-inline: -12px; }
+  /* Lascia spazio al nome completo della fonte anche con i caratteri di macOS. */
+  #am-browse .am-selectors { gap: 8px; flex: 0 0 calc(100vw - 32px); margin-inline: calc(50% - 50vw + 16px); }
   #am-browse #am-genre { flex: 0 0 126px; }
   #am-browse select { padding-inline: 7px 30px; background-position: right 8px center; font-size: 12px; }
 }
