@@ -45,6 +45,14 @@ test('nella griglia elementi di altezza diversa restano una sola linea', () => {
   assert.equal(go(grid[1], grid, 1, 0), 'z');
 });
 
+test('la fila di ricerca TV scorre tra film, serie TV e anime anche oltre il bordo dello schermo', () => {
+  const risultati = ['film', 'serie TV', 'anime', 'altro'].map((titolo, i) => box(titolo, 90 + i * 260, 100, 250, 106));
+  assert.equal(go(risultati[0], risultati, 1, 0), 'serie TV');
+  assert.equal(go(risultati[1], risultati, 1, 0), 'anime');
+  assert.equal(go(risultati[2], risultati, 1, 0), 'altro');
+  assert.equal(go(risultati[3], risultati, -1, 0), 'anime');
+});
+
 test('tenendo premuta la freccia il salto cresce', () => {
   assert.deepEqual([0, 3, 4, 9, 10, 50].map(seekStep), [10, 10, 30, 30, 60, 60]);
 });

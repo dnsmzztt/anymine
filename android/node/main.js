@@ -23,6 +23,7 @@ const token = String(config.token || '');
 if (token.length < 32 || !config.portFile) throw new Error('Avvio Android senza chiave o file della porta');
 
 process.env.ANYMINE_BUILD = 'android';
+process.env.ANYMINE_TV = config.tv === true ? '1' : '0';
 process.env.ANYMINE_DATA_DIR = config.dataDir;
 process.env.ANYMINE_DOWNLOADS_DIR = config.downloadsDir;
 process.env.TMPDIR = config.tmpDir;

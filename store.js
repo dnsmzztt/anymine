@@ -7,6 +7,7 @@ const DATA_DIR = process.env.ANYMINE_DATA_DIR || path.join(__dirname, 'data');
 const WATCHLIST_FILE = path.join(DATA_DIR, 'watchlist.json');
 const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
+const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 
 function ensure() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -207,10 +208,14 @@ function exportBackup() {
 // La sincronizzazione legge anche le righe non riconosciute, per mantenerle sul dispositivo.
 // Il confronto e la scrittura sono sincroni come le normali modifiche dalla pagina.
 function syncLibrary(update) {
-  const current = { watchlist: readWatchlist(), progress: readProgress(), hidden: loadJson(HIDDEN_FILE, {}) };
+  const current = {
+    watchlist: readWatchlist(), progress: readProgress(), hidden: loadJson(HIDDEN_FILE, {}),
+    // Un catalogo mai inizializzato non equivale a una cancellazione.
+    catalog: loadJson(CATALOG_FILE, undefined),
+  };
   if (!update) return current;
   const next = update(current);
-  const files = { watchlist: WATCHLIST_FILE, progress: PROGRESS_FILE, hidden: HIDDEN_FILE };
+  const files = { watchlist: WATCHLIST_FILE, progress: PROGRESS_FILE, hidden: HIDDEN_FILE, catalog: CATALOG_FILE };
   const written = [];
   try {
     for (const [name, file] of Object.entries(files)) {

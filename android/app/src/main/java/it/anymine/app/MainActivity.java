@@ -18,6 +18,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -35,6 +36,9 @@ public class MainActivity extends Activity {
     private boolean pendingService;
     private volatile boolean localPage;
     private boolean checkedUpdates;
+    private static final int OPEN_VIDEO = 137;
+    private ValueCallback<Uri[]> videoChoice;
+    private TvPlayer tvPlayer;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable periodicCheck = new Runnable() {
         @Override
@@ -171,6 +175,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (tvPlayer != null) tvPlayer.pause();
         web.onPause();
     }
 
@@ -178,6 +183,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (tvPlayer != null) tvPlayer.resume();
         Updater.get(this).onResume();
         if (pendingService) {
             pendingService = false;
@@ -195,6 +201,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(periodicCheck);
         Updater.get(this).setListener(null);
         localPage = false;
+        if (videoChoice != null) videoChoice.onReceiveValue(null);
+        videoChoice = null;
+        closeTvPlayer();
         root.removeView(web);
         web.destroy();
         super.onDestroy();
@@ -203,6 +212,7 @@ public class MainActivity extends Activity {
     private final class Client extends WebViewClient {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            closeTvPlayer();
             localPage = isLocal(Uri.parse(url));
         }
 
@@ -247,6 +257,23 @@ public class MainActivity extends Activity {
 
     private final class Chrome extends WebChromeClient {
         @Override
+        @SuppressWarnings("deprecation")
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (!localPage || view != web || !isTv() || videoChoice != null || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+            Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*");
+            try {
+                videoChoice = callback;
+                startActivityForResult(open, OPEN_VIDEO);
+            } catch (RuntimeException error) {
+                videoChoice = null;
+                callback.onReceiveValue(null);
+                android.widget.Toast.makeText(MainActivity.this, "La TV non ha un selettore di video.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
+
+        @Override
         public void onShowCustomView(View view, CustomViewCallback callback) {
             if (fullscreen != null) {
                 callback.onCustomViewHidden();
@@ -274,8 +301,64 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Funzioni native per la pagina: dischi, stato dei download e aggiornamenti. */
+    private void closeTvPlayer() {
+        if (tvPlayer != null) tvPlayer.close();
+        tvPlayer = null;
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != OPEN_VIDEO || videoChoice == null) return;
+        ValueCallback<Uri[]> callback = videoChoice;
+        videoChoice = null;
+        Uri uri = data != null && resultCode == RESULT_OK ? data.getData() : null;
+        try {
+            if (localPage && uri != null && "content".equals(uri.getScheme()) &&
+                    String.valueOf(getContentResolver().getType(uri)).startsWith("video/")) {
+                callback.onReceiveValue(new Uri[] { uri });
+                return;
+            }
+        } catch (SecurityException ignored) { /* Il selettore non ha concesso accesso al file. */ }
+        callback.onReceiveValue(null);
+    }
+
+    /** Funzioni native riservate alla pagina di AnyMine. */
     private final class Bridge {
+        @JavascriptInterface
+        public boolean startTvVideo(String ticket) {
+            if (!localPage || !isTv() || ticket == null || !ticket.matches("[a-f0-9]{48}")) return false;
+            runOnUiThread(() -> {
+                if (!localPage || web == null) return;
+                closeTvPlayer();
+                tvPlayer = new TvPlayer(ticket, root, web, handler);
+                tvPlayer.start();
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void stopTvVideo(String ticket) {
+            runOnUiThread(() -> {
+                if (tvPlayer != null && tvPlayer.ticket.equals(ticket)) closeTvPlayer();
+            });
+        }
+
+        @JavascriptInterface
+        public void clipTvVideo(String ticket, float left, float top, float right, float bottom) {
+            runOnUiThread(() -> {
+                if (tvPlayer != null && tvPlayer.ticket.equals(ticket)) tvPlayer.clip(left, top, right, bottom);
+            });
+        }
+
+        @JavascriptInterface
+        public void controlTvVideo(String ticket, String action, double value, double position, double duration) {
+            runOnUiThread(() -> {
+                if (tvPlayer != null && tvPlayer.ticket.equals(ticket)) tvPlayer.control(action, value, position, duration);
+            });
+        }
+
         @JavascriptInterface
         public String storageVolumes() {
             return Storage.volumes(MainActivity.this);

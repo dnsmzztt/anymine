@@ -37,7 +37,7 @@ function publicLookup(host, options, callback) {
     if (error) return callback(error);
     const safe = addresses.filter(({ address, family }) => family === 4 ? !privateIPs.check(address) :
       family === 6 && globalIPv6.check(address, 'ipv6') && !privateIPs.check(address, 'ipv6'));
-    if (!safe.length) return callback(new Error('Indirizzo di rete non pubblico.'));
+    if (!safe.length) return callback(Object.assign(new Error('Indirizzo di rete non pubblico.'), { code: 'ENONPUBLIC' }));
     if (options.all) return callback(null, safe);
     callback(null, safe[0].address, safe[0].family);
   });
@@ -102,6 +102,7 @@ function httpReason(status) {
 }
 
 function networkReason(error) {
+  if (error?.code === 'ENONPUBLIC') return 'Il DNS indica un indirizzo non pubblico';
   if (['ENOTFOUND', 'EAI_AGAIN'].includes(error?.code)) return 'Dominio non raggiungibile';
   if (['ABORT_ERR', 'ETIMEDOUT'].includes(error?.code)) return 'Tempo di attesa scaduto';
   return 'Connessione non riuscita';

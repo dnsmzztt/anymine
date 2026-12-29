@@ -396,6 +396,7 @@ async function loadWatchlist() {
   const d = await api('/api/watchlist');
   state.watchlist = d.items || [];
   refreshAnimeFavorites();
+  if (d.paired || d.tv) window.anyCatalogSync?.start();
   if (d.paired && !$('#library-pair')) followLibrary();
 }
 
@@ -411,8 +412,9 @@ function followLibrary() {
     busy = true;
     try {
       const link = await api('/api/library-link');
-      badge.textContent = link.online ? 'Anime · PC e TV collegati' : 'Anime · Salvataggio locale';
+      badge.textContent = link.online ? 'PC e TV collegati' : 'Salvataggio locale';
       if (link.revision === revision || state.view === 'player' || document.querySelector('dialog[open]')) return;
+      await window.anyCatalogSync?.refresh();
       const [list, positions, hidden] = await Promise.all(['/api/watchlist', '/api/progress', '/api/hidden'].map(path => api(path)));
       if (state.view === 'player' || pendingFavorites.size) return;
       state.watchlist = list.items;
@@ -421,7 +423,7 @@ function followLibrary() {
       refreshAnimeFavorites();
       refreshProgressViews();
       revision = link.revision;
-    } catch { badge.textContent = 'Anime · Salvataggio locale'; }
+    } catch { badge.textContent = 'Salvataggio locale'; }
     finally { busy = false; }
   }
   document.addEventListener('visibilitychange', refresh);
@@ -2298,7 +2300,7 @@ function init() {
     const number = state.player?.ep.number;
     showView('detail');
     renderDetail();
-    $('#ep-grid .ep-cell').find(cell => cell.dataset.episode === String(number))?.focus();
+    $$('#ep-grid .ep-cell').find(cell => cell.dataset.episode === String(number))?.focus();
   });
 
   initEpisodeMenu();

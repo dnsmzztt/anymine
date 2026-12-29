@@ -176,10 +176,11 @@
     return saved.map(item => window.anyProgress.metadata(item));
   }
 
-  function importData(items) {
+  function importData(items, replace = false) {
     if (!Array.isArray(items)) throw new TypeError('Preferiti non validi');
     const incoming = items.map(restoreItem).filter(valid).map(item => window.anyProgress.metadata(item));
-    const next = merge([...saved, ...incoming]);
+    const next = merge(replace ? incoming : [...saved, ...incoming]);
+    if (replace && incoming.length !== items.length) throw new TypeError('Preferiti incompleti');
     const added = next.filter(item => !isSaved(item)).length;
     localStorage.setItem(storageKey, JSON.stringify(next));
     saved = next;
@@ -625,6 +626,7 @@
     if (state.view === 'history') renderHistory();
   });
 
-  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, bindFavorite, open,
+  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData,
+    importData: items => importData(items), replaceData: items => importData(items, true), isSaved, toggle, bindFavorite, open,
     back, currentType: () => detail?.item.type, returning: () => returning, loaded: (type, source) => providerOrder(type, source ? [source] : undefined).some(id => catalog.has(id)) };
 })();

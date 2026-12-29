@@ -1,6 +1,6 @@
 'use strict';
 
-// Canale dedicato alla libreria Anime. Le API dell'app rimangono su localhost.
+// Canale dedicato alla libreria. Le API dell'app rimangono su localhost.
 // La TV e il PC accettano solo il certificato del dispositivo abbinato.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,11 +10,21 @@ const { createHash, X509Certificate } = require('node:crypto');
 const { snapshot, merge, apply } = require('./library-sync');
 
 const port = 18791;
-const route = '/anime/v1';
+const route = '/library/v2';
+const legacy = '/anime/v1';
 const maxSize = 8 * 1024 * 1024;
 const interval = 10000;
 const tag = data => '"' + createHash('sha256').update(JSON.stringify(data)).digest('hex') + '"';
 const local = ip => isIPv4(ip) && /^(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.|127\.)/.test(ip);
+
+function anime({ watchlist, progress, hidden }) {
+  return { watchlist, progress, hidden };
+}
+
+function current(endpoint) {
+  const data = snapshot();
+  return endpoint === legacy ? anime(data) : data;
+}
 
 async function read(stream) {
   const chunks = [];
@@ -37,11 +47,11 @@ function openTV(pair, notify) {
     ...credentials(pair), requestCert: true, handshakeTimeout: 5000, requestTimeout: 10000,
   }, async (req, res) => {
     const end = code => res.writeHead(code).end();
-    if (req.url !== route || !local(req.socket.remoteAddress) ||
+    if (![route, legacy].includes(req.url) || !local(req.socket.remoteAddress) ||
         req.socket.getPeerCertificate().fingerprint256 !== expected) return end(403);
     try {
       if (req.method === 'GET') {
-        const data = snapshot();
+        const data = current(req.url);
         const hash = tag(data);
         res.setHeader('ETag', hash);
         notify(false);
@@ -51,8 +61,9 @@ function openTV(pair, notify) {
       }
       if (req.method !== 'PUT' || req.headers['content-type'] !== 'application/json') return end(405);
       const data = await read(req);
+      if (req.url === legacy && Object.hasOwn(data, 'catalog')) return end(400);
       // Se la TV è cambiata nel frattempo il PC deve rifare il confronto.
-      if (req.headers['if-match'] !== tag(snapshot())) return end(412);
+      if (req.headers['if-match'] !== tag(current(req.url))) return end(412);
       notify(apply(data));
       return end(204);
     } catch { end(400); }
@@ -62,23 +73,23 @@ function openTV(pair, notify) {
   return server;
 }
 
-function request(pair, headers, body, targetPort) {
+function request(pair, endpoint, headers, body, targetPort) {
   if (!local(pair.host)) throw new Error('Indirizzo TV non locale.');
   return new Promise((resolve, reject) => {
     const req = https.request({
       ...credentials(pair), host: pair.host, servername: 'tv.anymine.invalid', port: targetPort,
-      method: body ? 'PUT' : 'GET', path: route, headers, agent: false, signal: AbortSignal.timeout(8000),
+      method: body ? 'PUT' : 'GET', path: endpoint, headers, agent: false, signal: AbortSignal.timeout(8000),
     }, async res => {
       try {
         const code = res.statusCode;
         if (code === 200 && !body) {
           const data = await read(res);
-          if (res.headers.etag !== tag(data)) throw new Error('Risposta TV incompleta.');
+          if (!data || res.headers.etag !== tag(data)) throw new Error('Risposta TV incompleta.');
           return resolve(data);
         }
         res.resume();
         if (code === (body ? 204 : 304)) return resolve(null);
-        reject(new Error('Sincronizzazione da riprovare (' + code + ').'));
+        reject(Object.assign(new Error('Sincronizzazione da riprovare (' + code + ').'), { status: code }));
       } catch (error) { reject(error); }
     });
     req.once('error', reject);
@@ -89,19 +100,39 @@ function request(pair, headers, body, targetPort) {
 async function exchange(pair, directory, targetPort = port) {
   const file = path.join(directory, 'tv-last-sync.json');
   const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-  const base = previous?.peer === pair.peer ? previous.data : null;
-  const remote = (await request(pair, base ? { 'If-None-Match': tag(base) } : {}, null, targetPort)) || base;
+  // La prima volta con il nuovo protocollo si fa l'unione: l'assenza di
+  // film e serie in una vecchia copia non è una richiesta di cancellazione.
+  const known = previous?.peer === pair.peer;
+  let endpoint = route;
+  let base = known && previous.version === 2 ?
+    { ...previous.data, ...(previous.catalog !== undefined && { catalog: previous.catalog }) } : null;
+  const receive = () => request(pair, endpoint, base ? { 'If-None-Match': tag(base) } : {}, null, targetPort);
+  let remote;
+  try { remote = await receive(); }
+  catch (error) {
+    // La TV precedente rifiuta con 403 i percorsi sconosciuti. Rimangono
+    // obbligatori gli stessi certificati e si scambiano solo gli Anime.
+    if (error.status !== 403) throw error;
+    endpoint = legacy;
+    base = known && previous.version !== 2 ? previous.data : null;
+    remote = await receive();
+    if (remote?.catalog !== undefined) throw new Error('Dati TV non previsti.');
+  }
+  remote ||= base;
   if (!remote) throw new Error('TV senza dati di confronto.');
-  const sent = snapshot();
+  const sent = current(endpoint);
   const shared = merge(base, sent, remote);
   if (tag(remote) !== tag(shared)) {
-    await request(pair, { 'If-Match': tag(remote), 'Content-Type': 'application/json' },
+    await request(pair, endpoint, { 'If-Match': tag(remote), 'Content-Type': 'application/json' },
       JSON.stringify(shared), targetPort);
   }
   // Mantieni anche le modifiche locali avvenute durante lo scambio.
-  const changed = apply(merge(sent, snapshot(), shared));
-  if (!base || tag(base) !== tag(shared)) {
-    fs.writeFileSync(file + '.tmp', JSON.stringify({ peer: pair.peer, data: shared }), { mode: 0o600 });
+  const changed = apply(merge(sent, current(endpoint), shared));
+  const version = endpoint === route ? 2 : 1;
+  if (!base || version !== previous.version || tag(base) !== tag(shared)) {
+    // Mantieni data leggibile anche dal PC con la versione solo Anime.
+    const cache = { version, peer: pair.peer, data: anime(shared), catalog: shared.catalog };
+    fs.writeFileSync(file + '.tmp', JSON.stringify(cache), { mode: 0o600 });
     fs.renameSync(file + '.tmp', file);
   }
   return changed;

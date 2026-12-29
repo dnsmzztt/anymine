@@ -103,6 +103,7 @@
       if (strict) throw error;
     }
     titles = data;
+    window.anyCatalogSync?.changed();
   }
 
   function put(data, id, entry) {
@@ -122,9 +123,9 @@
     return JSON.parse(JSON.stringify(serialize(titles)));
   }
 
-  function load(data, initial) {
+  function load(data, initial, replace = false) {
     if (!Array.isArray(data)) throw new TypeError('Progressi del catalogo non validi');
-    const changed = new Map(titles);
+    const changed = replace ? new Map() : new Map(titles);
     let count = 0, latestWrite = lastWrite;
     for (const source of data) {
       const restored = restoreItem(source?.item);
@@ -152,6 +153,9 @@
         latestWrite = Math.max(latestWrite, entry.hiddenAt);
       }
       put(changed, id, entry);
+    }
+    if (replace && (data.length !== changed.size || count !== data.reduce((n, row) => n + row.records.length, 0))) {
+      throw new TypeError('Progressi incompleti');
     }
     if (initial) titles = changed;
     else commit(changed);
@@ -361,6 +365,6 @@
   window.anyProgress = {
     metadata, save, get, latest, hide, clear, clearAll, mark, remember, summary, history, resume, resumeFor, inResume, continueWatching,
     remove: (item, season, episode) => clear(item, [{ season, episode }]),
-    exportData, importData: data => load(data, false),
+    exportData, importData: data => load(data, false), replaceData: data => load(data, false, true),
   };
 })();

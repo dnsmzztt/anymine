@@ -4,18 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const styles = ['style', 'player', 'domains', 'discover', 'search', 'spotlight', 'online'];
-const scripts = ['player', 'domains', 'catalog-items', 'progress', 'online', 'catalog', 'episode-news', 'search', 'spotlight', 'discover', 'app'];
+const scripts = ['player', 'domains', 'catalog-items', 'progress', 'online', 'catalog', 'catalog-sync', 'episode-news', 'search', 'spotlight', 'discover', 'app'];
 
-// Una sola pagina per le due app desktop e per Electron in sviluppo.
-// Il server web e Android continuano a usare la pagina base.
-function desktopHtml(html, preview = false) {
+// La TV condivide il catalogo desktop. Telefoni e web mantengono la pagina base.
+function desktopHtml(html, preview = false, tv = false) {
   const opening = '<html lang="it">';
   const updates = '<script src="/app-updates.js"></script>';
   if (![opening, '</head>', updates].every(marker => html.includes(marker))) {
     throw new Error('La pagina base non contiene i riferimenti per la build desktop.');
   }
   const css = styles.map(name => `<link rel="stylesheet" href="/anymine/${name}.css">`);
-  const js = (preview ? ['library', ...scripts] : scripts).map(name => `<script src="/anymine/${name}.js"></script>`);
+  const modules = preview ? ['library', ...scripts] : [...scripts];
+  if (tv) modules.splice(modules.indexOf('online'), 0, 'tv-viewer');
+  const js = modules.map(name => `<script src="/anymine/${name}.js"></script>`);
   if (!preview) js.push(updates);
   return html
     .replace(opening, `<html lang="it" class="${preview ? 'anymine anymine-preview' : 'anymine'}">`)

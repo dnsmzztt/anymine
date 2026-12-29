@@ -51,7 +51,7 @@ function clean({ source, animeKey, series, episode, version }) {
   };
 }
 
-// Solo il processo desktop può consegnare un file pubblico già riconosciuto
+// Solo il lettore interno di desktop e TV può consegnare un file pubblico già riconosciuto
 // dal lettore. Non accettare questo formato nella coda HTTP degli anime.
 function catalogRequest(request, complete = false) {
   const { identity, valid, sources, restoreItem } = require('../public/anymine/catalog-items');
@@ -106,7 +106,8 @@ function catalogRequest(request, complete = false) {
   return clean;
 }
 
-function createDownloadService({ sources, dataDir, folder, build }) {
+function createDownloadService({ sources, dataDir, folder, build, tv = false }) {
+  const catalogEnabled = build === 'desktop' || (build === 'android' && tv);
   const enabled = Boolean(folder);
   // Le app (desktop e Android) hanno un selettore nativo; la pagina web non sceglie mai la cartella.
   const chooseFolder = enabled && (build === 'desktop' || build === 'android');
@@ -115,7 +116,7 @@ function createDownloadService({ sources, dataDir, folder, build }) {
 
   async function resolve(item) {
     if (item.source === 'catalog') {
-      if (build !== 'desktop') throw new Error('Titolo non disponibile');
+      if (!catalogEnabled) throw new Error('Titolo non disponibile');
       const { stream } = catalogRequest(item);
       return { kind: stream.format, url: stream.url };
     }
@@ -133,7 +134,7 @@ function createDownloadService({ sources, dataDir, folder, build }) {
 
   const manager = createDownloadManager({
     files: nodeFiles, http: nodeHttp, decryptBlock, resolve,
-    catalogRequest: build === 'desktop' ? catalogRequest : null, catalogUrl,
+    catalogRequest: catalogEnabled ? catalogRequest : null, catalogUrl,
     settingsFile: path.join(dataDir, 'downloads.json'),
     mirrorFile: path.join(dataDir, 'downloads-index.json'),
     defaultFolder: path.resolve(folder),
@@ -240,7 +241,7 @@ function createDownloadService({ sources, dataDir, folder, build }) {
     return manager.enqueue(request);
   }
 
-  return { capabilities, handle, manager, ...(build === 'desktop' && { enqueueCatalog }) };
+  return { capabilities, handle, manager, ...(catalogEnabled && { enqueueCatalog }) };
 }
 
 module.exports = { createDownloadService, validRequest };

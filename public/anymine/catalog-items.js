@@ -147,8 +147,20 @@
     };
   }
 
-  const words = text => normalize(text).normalize('NFD').replace(/\p{M}/gu, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Node per Android è compilato senza ICU. Le proprietà Unicode nei letterali
+  // impedirebbero perfino l'avvio del server, prima di qualsiasi ricerca.
+  function tokenizer() {
+    try {
+      const marks = new RegExp('\\p{M}', 'gu');
+      const gaps = new RegExp('[^\\p{L}\\p{N}]+', 'gu');
+      return text => normalize(text).normalize('NFD').replace(marks, '').replace(gaps, ' ').trim();
+    } catch {
+      return text => normalize(text).replace(/[àáâäãå]/g, 'a').replace(/[èéêë]/g, 'e')
+        .replace(/[ìíîï]/g, 'i').replace(/[òóôöõ]/g, 'o').replace(/[ùúûü]/g, 'u')
+        .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u00c0-\uffff]+/g, ' ').trim();
+    }
+  }
+  const words = tokenizer();
 
   // Alcune fonti restituiscono anche titoli che contengono una sola delle parole cercate.
   function createSearch(items) {

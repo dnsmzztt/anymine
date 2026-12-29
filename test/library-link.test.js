@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const https = require('node:https');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { createPair } = require('../scripts/pair-tv');
@@ -134,4 +135,81 @@ test('una modifica sul PC durante l’invio resta locale e raggiunge la TV al gi
   await sync();
   assert.deepEqual(pc.snapshot(), tv.snapshot());
   assert.deepEqual(tv.store.getWatchlist().map(item => item.title), [second.title]);
+});
+
+const film = { type: 'film', source: 'streamingcommunity', title: 'Film di prova' };
+const tvShow = { type: 'tv', source: 'streamingcommunity', title: 'Serie di prova' };
+const catalog = (...favorites) => ({ favorites, progress: [] });
+
+test('con la cache precedente il primo scambio unisce le librerie, poi le modifiche viaggiano in entrambe le direzioni', { skip }, async t => {
+  const { pc, tv, sync, changes, base } = await connect(t);
+  pc.store.addToWatchlist(first);
+  fs.writeFileSync(base, JSON.stringify({ peer: pair.desktop.peer, data: pc.snapshot() }));
+  pc.syncCatalog(null, catalog(film));
+  tv.syncCatalog(null, catalog(tvShow));
+  assert.equal(await sync(), true);
+  assert.deepEqual(pc.snapshot(), tv.snapshot());
+  assert.equal(tv.store.getWatchlist()[0].title, first.title);
+  const cache = JSON.parse(fs.readFileSync(base, 'utf8'));
+  assert.equal(cache.version, 2);
+  assert.equal(cache.data.catalog, undefined);
+  assert.deepEqual(cache.catalog, tv.snapshot().catalog);
+  assert.equal(cache.catalog.favorites.length, 2);
+
+  tv.syncCatalog(cache.catalog, catalog());
+  const record = { season: 1, episode: 1, position: 5, duration: 100, completed: false, updatedAt: 15 };
+  pc.syncCatalog(cache.catalog, { ...cache.catalog, progress: [{ item: film, records: [record] }] });
+  assert.equal(await sync(), true);
+  assert.deepEqual(pc.snapshot(), tv.snapshot());
+  assert.deepEqual(pc.snapshot().catalog.favorites, []);
+  assert.deepEqual(tv.snapshot().catalog.progress[0].records, [record]);
+  assert.deepEqual(changes, [false, true, false, true]);
+  assert.equal(await sync(), false);
+});
+
+test('il PC aggiornato continua a scambiare solo gli Anime con una TV precedente', { skip }, async t => {
+  const { pc, tv, server, sync, responses, base } = await connect(t);
+  const handler = server.listeners('request').at(-1);
+  server.off('request', handler);
+  server.on('request', (req, res) => {
+    if (req.url === '/anime/v1') return handler(req, res);
+    res.writeHead(403).end();
+  });
+  const local = pc.syncCatalog(null, catalog(tvShow));
+  pc.store.addToWatchlist(second);
+  await sync();
+  assert.deepEqual(responses, [403, 200, 204]);
+  assert.equal(tv.snapshot().catalog, undefined);
+  assert.equal(tv.store.getWatchlist()[0].title, second.title);
+  assert.equal(JSON.parse(fs.readFileSync(base, 'utf8')).version, 1);
+  tv.store.removeFromWatchlist('saturn:secondo');
+  assert.equal(await sync(), true);
+  assert.deepEqual(pc.snapshot().catalog, local);
+  assert.deepEqual(pc.store.getWatchlist(), []);
+});
+
+test('un PC precedente può aggiornare soltanto la parte Anime della TV', { skip }, async t => {
+  const { pc, tv, server } = await connect(t);
+  const local = tv.syncCatalog(null, catalog(film));
+  const request = (data, hash) => new Promise((resolve, reject) => {
+    const { cert, key, peer } = pair.desktop;
+    const req = https.request({
+      host, cert, key, ca: peer, port: server.address().port, agent: false, servername: 'tv.anymine.invalid',
+      path: '/anime/v1', method: data ? 'PUT' : 'GET',
+      headers: data ? { 'If-Match': hash, 'Content-Type': 'application/json' } : {},
+    }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => resolve({ body, hash: res.headers.etag, status: res.statusCode }));
+    });
+    req.once('error', reject);
+    req.end(data && JSON.stringify(data));
+  });
+  const { body, hash } = await request();
+  assert.deepEqual(JSON.parse(body), pc.snapshot());
+  pc.store.addToWatchlist(first);
+  assert.equal((await request({ ...pc.snapshot(), catalog: catalog() }, hash)).status, 400);
+  assert.equal((await request(pc.snapshot(), hash)).status, 204);
+  assert.deepEqual(tv.snapshot(), { ...pc.snapshot(), catalog: local });
 });

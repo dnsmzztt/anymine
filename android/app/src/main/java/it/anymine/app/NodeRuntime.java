@@ -3,6 +3,7 @@ package it.anymine.app;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.res.AssetManager;
+import android.content.res.Configuration;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -135,6 +136,8 @@ public final class NodeRuntime {
                 data.mkdirs();
                 // Configurazione in un file privato che Node legge e cancella subito.
                 JSONObject config = new JSONObject();
+                int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK;
+                config.put("tv", mode == Configuration.UI_MODE_TYPE_TELEVISION);
                 config.put("portFile", portFile.getAbsolutePath());
                 config.put("token", token);
                 config.put("dataDir", data.getAbsolutePath());

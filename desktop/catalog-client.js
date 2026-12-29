@@ -155,4 +155,4 @@ function createCatalogClient(session) {
   };
 }
 
-module.exports = { createCatalogClient };
+module.exports = { createCatalogClient, catalogRequest };

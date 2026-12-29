@@ -102,7 +102,7 @@ Il frontend è in `public/`, le integrazioni delle fonti in `sources.js` e `sour
 
 Per riprendere su un PC dove hai già clonato il progetto, salva e pubblica prima le modifiche dal PC su cui hai lavorato. Nell’altro clone esegui `git pull --ff-only` con la copia di lavoro pulita, poi `npm ci` se sono cambiate le dipendenze.
 
-Per lavorare sull’interfaccia senza contattare le fonti usa i titoli inventati della demo. `npm run demo` apre la versione desktop su `http://127.0.0.1:18990`. `npm run demo:android` mostra la pagina di telefono e TV: aggiungi `?tv=1` all’indirizzo e una finestra da 960 × 540 per vederla come su Google TV. La variabile `ANYMINE_DEMO_VIDEO` indica un file MP4 da usare nel player.
+Per lavorare sull’interfaccia senza contattare le fonti usa i titoli inventati della demo. `npm run demo` apre la versione desktop su `http://127.0.0.1:18990`. Con `npm run demo:android` vedi la pagina del telefono. Aggiungi `?tv=1` all’indirizzo per simulare il catalogo completo di Google TV in una finestra da 960 × 540. La variabile `ANYMINE_DEMO_VIDEO` indica un file MP4 da usare nel player.
 
 Per verificare le modifiche esegui `npm test` su entrambi i sistemi. Su Mac, dopo la build, `npm run test:desktop:layout` controlla la navigazione, le classifiche e i menu offline. La build opzionale `npm run build:preview:mac` usa il profilo separato e crea `dist/preview/AnyMine.app` con i contenuti dimostrativi. Puoi creare la versione Windows anche da macOS. In questo caso il comando scarica e verifica il runtime Windows x64 senza sostituire quello per Mac.
 
@@ -136,9 +136,9 @@ La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://githu
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
-AnyMine per Android 7 o successivo include la sezione Anime e usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`. Il telecomando gestisce la navigazione e la riproduzione.
+AnyMine per Android 7 o successivo usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`.
 
-La build di prova Android riconosce la TV e usa un’interfaccia dedicata.
+Su telefoni e tablet resta la pagina Anime. Su Google TV e Android TV la build di prova mostra **Home, Anime, Film e Serie TV** con la stessa ricerca e le stesse sezioni del desktop. Per Film e Serie TV il lettore online supporta StreamingCommunity. Usa una WebView aggiornata per riprodurre il video in una vista separata. **Apri file** richiede un selettore di video installato sulla TV.
 
 - Le frecce passano da un titolo all’altro e ogni riga ricorda la posizione. **OK** premuto a lungo apre le altre azioni, come **Segna come visto** o **Preferiti**.
 - In **Cerca**, scrivi almeno due caratteri. Dalla prima fila di lettere premi **↑** per entrare nei suggerimenti. Usa **← →** per scorrerli e **OK** per aprire il titolo. **↓** torna all’ultimo tasto. Puoi anche scegliere **Tutti i risultati** o **Tastiera di sistema**.
@@ -172,7 +172,9 @@ Con AnyMine chiusa su entrambi i dispositivi, installa la build di prova e autor
 node scripts/pair-tv.js IP_TV DISPOSITIVO_ADB CARTELLA_LIBRERIA_PC
 ```
 
-Il primo collegamento unisce i preferiti, i progressi e i titoli nascosti da **Continua a guardare** nella sezione Anime. Poi si propagano anche le rimozioni. Se un episodio è cambiato su entrambi i dispositivi, prevale il salvataggio più recente. Film, serie TV, video scaricati e impostazioni restano locali.
+Il primo collegamento unisce i preferiti, i progressi e i titoli nascosti da **Continua a guardare** per Anime, Film e Serie TV. Poi si propagano anche le rimozioni. Se un episodio è cambiato su entrambi i dispositivi, prevale il salvataggio più recente. Video scaricati e impostazioni restano locali.
+
+Con una delle due copie ancora alla prima versione di prova si sincronizzano solo gli Anime. Aggiornando entrambe le copie, l’abbinamento resta valido. La prima sincronizzazione completa importa anche la libreria Film e Serie TV del profilo desktop. Il file `catalog.json` nella cartella della libreria permette alla TV di ritrovarla anche quando la porta locale della WebView cambia.
 
 Con entrambe le app aperte sulla stessa rete, il PC contatta la TV ogni 10 secondi. In **Preferiti** compare lo stato del collegamento. Se un dispositivo è spento, i dati si riallineano alla riconnessione. Il debug wireless si può disattivare dopo l’abbinamento.
 

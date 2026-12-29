@@ -130,22 +130,26 @@ function localImages() {
 
 // In Electron le schede di film e serie arrivano dal processo principale: qui bastano dati di prova.
 function viewer(details) {
+  let notify;
   window.anyViewer = {
-    listen() {}, onFullscreen() {}, onCatalogOrigin() {}, stop: async () => {}, resize() {},
+    listen(fn) { notify = fn; }, onFullscreen() {}, onCatalogOrigin() {}, stop: async () => {}, resize() {},
     control: async () => {}, fullscreen: async () => {}, latest: async () => null,
     details: async ({ type, title }) => ({
       id: 1, metadata: { ...details, poster: '', backdrop: '' },
       episodes: Array.from({ length: type === 'film' ? 1 : 16 }, (_, i) => ({ season: i < 8 ? 1 : 2, episode: i % 8 + 1,
         title: type === 'film' ? title : 'Capitolo ' + (i % 8 + 1), sources: ['streamingcommunity'] })),
     }),
-    play: async () => ({ kind: 'video', url: location.origin + '/demo/video.mp4', playlist: location.origin + '/demo/video.mp4' }),
+    async play({ id, attempt }) {
+      notify({ id, attempt, kind: 'stream', format: 'mp4', url: location.origin + '/demo/video.mp4' });
+      return true;
+    },
   };
 }
 
-function page() {
+function page(tv) {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
     .replace('<head>', `<head><script>(${localImages})()</script>`);
-  if (android) return html;
+  if (android && !tv) return html;
   const details = { directors: ['Giulia Rossi'], cast: ['Ada Conti', 'Carlo Bianchi', 'Irene Valli'], country: 'Italia',
     description: plot, genres: ['Drammatico', 'Mistero'], year: '2026', rating: 8.4 };
   return desktopHtml(html).replace('</head>', `<script>(${viewer})(${JSON.stringify(details)})</script></head>`);
@@ -166,7 +170,8 @@ function sendVideo(req, res) {
 const allowed = /^\/api\/(?:watchlist|progress|hidden|backup)(?:\/|$)/;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1');
-  if (url.pathname === '/') return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(page());
+  if (url.pathname === '/') return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+    .end(page(url.searchParams.get('tv') === '1'));
   if (url.pathname === '/demo/video.mp4') return sendVideo(req, res);
   const picture = url.pathname.match(/^\/demo\/(wide|poster)\/(\d)\.svg$/);
   if (picture) return res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=3600' }).end(svg(Number(picture[2]), picture[1] === 'wide'));

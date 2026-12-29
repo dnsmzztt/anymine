@@ -11,13 +11,24 @@ const metadata = require('./package.json');
 
 const PORT = process.env.PORT || 8787;
 const PUBLIC = path.join(__dirname, 'public');
-const desktopCatalog = () => metadata.anymineDesktop === true && process.env.ANYMINE_BUILD === 'desktop';
+// Solo il processo Android può abilitare il catalogo TV. Il parametro grafico
+// ?tv=1 e lo user agent non cambiano le API disponibili sulla pagina base.
+const tv = process.env.ANYMINE_BUILD === 'android' && process.env.ANYMINE_TV === '1';
+const fullCatalog = () => tv || (metadata.anymineDesktop === true && process.env.ANYMINE_BUILD === 'desktop');
+
+function readCatalog(url, options = {}) {
+  const { url: href, ...request } = require('./desktop/catalog-client').catalogRequest(url, options);
+  return sources.fetchText(href, { ...request, source: options.source, signal: options.signal,
+    maxRedirects: 0, maxBytes: Math.min(options.maxBytes || 2097152, 2097152),
+    timeout: Math.min(options.timeout || 12000, 12000) });
+}
+if (tv) sources.configureCatalog(readCatalog);
 
 // Desktop e Android impostano ANYMINE_BUILD e la cartella dei download; la versione web scarica
 // solo se chi avvia il server indica ANYMINE_DOWNLOADS_DIR.
 const BUILDS = ['desktop', 'android'];
 const downloads = createDownloadService({
-  sources,
+  sources, tv,
   build: BUILDS.includes(process.env.ANYMINE_BUILD) ? process.env.ANYMINE_BUILD : 'web',
   dataDir: process.env.ANYMINE_DATA_DIR || path.join(__dirname, 'data'),
   folder: process.env.ANYMINE_DOWNLOADS_DIR || '',
@@ -88,13 +99,15 @@ const server = http.createServer(async (req, res) => {
     // ---------------- API ----------------
     if (route === '/api/capabilities' && req.method === 'GET') return sendJson(res, 200, downloads.capabilities);
     if (await downloads.handle(req, res, url, { sendJson, readBody, sameOrigin })) return;
-    if (desktopCatalog() && route === '/api/preview-browse' && req.method === 'GET') {
+    if (tv && route.startsWith('/api/tv-') && await require('./android/node/tv-viewer').handle(
+      req, res, url, { sendJson, readBody, sameOrigin, readCatalog, downloads })) return;
+    if (fullCatalog() && route === '/api/preview-browse' && req.method === 'GET') {
       const { source, q, type, section, page = '1' } = Object.fromEntries(url.searchParams);
       if (!sources.browse) return sendJson(res, 503, { error: 'Catalogo non disponibile.' });
       if (!/^\d{1,4}$/.test(page)) return sendJson(res, 400, { error: 'Numero di pagina non valido.' });
       return sendJson(res, 200, await sources.browse({ source, q, type, section, page: Number(page) }));
     }
-    if (desktopCatalog() && route === '/api/preview-catalog' && req.method === 'GET') {
+    if (fullCatalog() && route === '/api/preview-catalog' && req.method === 'GET') {
       const source = url.searchParams.get('source');
       if (source !== 'eurostreaming' && source !== 'streamingcommunity') {
         return sendJson(res, 400, { error: 'Fonte non valida.' });
@@ -109,7 +122,7 @@ const server = http.createServer(async (req, res) => {
       }
       const { source, candidate, action = 'check', sources: active } = await readBody(req, 2048);
       try {
-        if (action === 'monitor' && desktopCatalog()) return sendJson(res, 200, await sources.domains.monitor(active));
+        if (action === 'monitor' && fullCatalog()) return sendJson(res, 200, await sources.domains.monitor(active));
         if (action === 'refresh') return sendJson(res, 200, await sources.domains.refresh());
         if (action === 'remove') return sendJson(res, 200, await sources.domains.remove(source, candidate));
         if (action !== 'check') return sendJson(res, 400, { error: 'Azione non riconosciuta.' });
@@ -231,8 +244,16 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/library-link' && req.method === 'GET' && libraryLink) {
       return sendJson(res, 200, libraryLink.status());
     }
+    // La WebView cambia porta a ogni avvio. Il catalogo TV deve sopravvivere
+    // anche ai riavvii senza il PC o senza un abbinamento.
+    if (route === '/api/library-catalog' && req.method === 'POST' && (tv || libraryLink)) {
+      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Richiesta riservata ad AnyMine.' });
+      const { base, catalog } = await readBody(req, 16 * 1024 * 1024);
+      if (base === undefined || !catalog) return sendJson(res, 400, { error: 'Libreria incompleta.' });
+      return sendJson(res, 200, require('./library-sync').syncCatalog(base, catalog));
+    }
     if (route === '/api/watchlist' && req.method === 'GET') {
-      return sendJson(res, 200, { items: store.getWatchlist(), paired: libraryLink ? true : undefined });
+      return sendJson(res, 200, { items: store.getWatchlist(), paired: libraryLink ? true : undefined, tv: tv || undefined });
     }
 
     if (route === '/api/watchlist' && req.method === 'POST') {
@@ -340,10 +361,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
       const ext = path.extname(fullPath).toLowerCase();
-      if (desktopCatalog() && fullPath === path.join(PUBLIC, 'index.html')) {
+      if (fullCatalog() && fullPath === path.join(PUBLIC, 'index.html')) {
         const html = fs.readFileSync(fullPath, 'utf8');
         // Nelle build distribuite la pagina è già pronta. Solo il checkout usa il generatore.
-        const page = html.includes('<html lang="it">') ? require('./desktop/copy-app').desktopHtml(html) : html;
+        const page = html.includes('<html lang="it">') ? require('./desktop/copy-app').desktopHtml(html, false, tv) : html;
         res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': 'no-store' });
         return res.end(page);
       }
@@ -367,7 +388,7 @@ if (BUILDS.includes(process.env.ANYMINE_BUILD) && process.env.ANYMINE_DATA_DIR) 
   server.once('close', () => libraryLink?.close());
 }
 
-if (desktopCatalog()) {
+if (fullCatalog()) {
   server.on('listening', () => {
     const refresh = () => sources.domains.refresh({ background: true }).catch(() => {});
     refresh();

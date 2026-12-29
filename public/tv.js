@@ -57,8 +57,10 @@
   const directions = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
   const focusable = 'button:enabled, input:not([type=hidden]):enabled, select:enabled, summary, [tabindex="0"]';
   // Azioni secondarie: sulla TV si aprono con OK premuto a lungo, così il focus va da un titolo all'altro.
-  const secondary = '.row-controls *, .card .fav-btn, .card-tools *, .history-remove, .ep-more, #gq[readonly]';
-  const lists = '.row, .grid, .ep-grid, #queue-grid, #history-list, #downloads-list';
+  const secondary = '.row-controls *, .card .fav-btn, .card-tools *, .history-remove, .ep-more, #gq[readonly], ' +
+    '.nav-brand, .am-prev, .am-next, .am-dots button, .am-heart';
+  const lists = '.row, .grid, .ep-grid, #queue-grid, #history-list, #downloads-list, .am-posters, .am-grid, #am-browse';
+  const horizontal = '.row, .am-strip:not(.expanded) .am-posters';
   const rowMemory = new WeakMap();
   let last = null;
 
@@ -90,16 +92,17 @@
     if (el.closest('#search-dialog')) return el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
     if (el.closest('dialog, #queue-grid')) return el.scrollIntoView({ block: 'center', behavior });
     if (state.view === 'player' || el.closest('#toast')) return;
-    if (el.closest('#topbar, #hero')) return window.scrollTo({ top: 0, behavior });
-    const row = el.closest('.row');
+    if (el.closest('#topbar, #hero, #am-lead')) return window.scrollTo({ top: 0, behavior });
+    if (el.closest('#am-browse')) return el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
+    const row = el.closest(horizontal);
     if (row) {
-      const card = el.closest('.card') || el;
+      const card = el.closest('.card, .am-poster-item') || el;
       row.scrollTo({ left: row.scrollLeft + card.getBoundingClientRect().left - row.getBoundingClientRect().left
         - parseFloat(getComputedStyle(row).paddingLeft), behavior });
       // Il titolo della riga resta sempre visibile sopra le copertine.
-      return window.scrollTo({ top: scrollY + row.closest('.section').getBoundingClientRect().top - 28, behavior });
+      return window.scrollTo({ top: scrollY + row.closest('.section, .am-shelf').getBoundingClientRect().top - 28, behavior });
     }
-    const box = (el.closest('.card, .ep-item') || el).getBoundingClientRect();
+    const box = (el.closest('.card, .ep-item, .am-poster-item, .am-resume') || el).getBoundingClientRect();
     if (box.top < 70 || box.bottom > innerHeight - 60) {
       window.scrollTo({ top: scrollY + box.top - (innerHeight - box.height) / 2, behavior });
     }
@@ -111,12 +114,23 @@
   }
 
   // Dopo un cambio di pagina o la rimozione di una scheda il focus non deve sparire.
-  const firstChoice = { home: '#hero-play', detail: '#detail-play', releases: '#releases-grid .card-open', top: '#top-grid .card-open',
-    search: '#results-grid .card-open, #search-retry', watchlist: '#watchlist-grid .card-open', history: '#history-list .card-open' };
+  const firstChoice = {
+    discover: '#am-lead .am-primary, #am-browse button[aria-pressed=true]', catalog: '#am-watch button:enabled',
+    home: '#hero-play, #hero .am-primary', detail: '#detail-play', releases: '#releases-grid .card-open', top: '#top-grid .card-open',
+    search: '#am-results .am-catalog-card, #results-grid .card-open, #search-retry',
+    watchlist: '#watchlist-grid .card-open, #am-favorites .am-catalog-card', history: '#history-list .card-open, #history-list .am-tile',
+  };
+  const visited = new WeakSet();
   let lostSince = 0;
   function recover(now = false) {
-    if (!lost()) { lostSince = 0; return false; }
     if (document.hidden && !now) return false;
+    // Chiudendo la ricerca il browser restituisce il focus alla lente. Una sola
+    // volta per scheda passa invece a Guarda, appena la fonte risponde.
+    const page = state.view === 'catalog' ? $('#am-card-content') : null;
+    if (page?.contains(document.activeElement)) visited.add(page);
+    const entering = page && !visited.has(page) && !document.querySelector('dialog[open]');
+    const onHeading = state.view === 'search' && document.activeElement?.id === 'search-heading';
+    if (!entering && !onHeading && !lost()) { lostSince = 0; return false; }
     if (state.view === 'player') {
       const retry = $('#player-retry');
       (visible(retry) ? retry : $('#player')).focus({ preventScroll: true });
@@ -124,7 +138,7 @@
     }
     lostSince ||= Date.now();
     const available = candidates();
-    let target = last?.view === state.view && available.includes(last.el) ? last.el : null;
+    let target = !entering && last?.view === state.view && available.includes(last.el) ? last.el : null;
     if (!target && last?.view === state.view && last.list?.isConnected) {
       const siblings = available.filter(el => last.list.contains(el));
       target = siblings[Math.min(last.index, siblings.length - 1)];
@@ -134,6 +148,7 @@
     if (!target && !now && Date.now() - lostSince < 5000) return false;
     target ||= available.find(el => !el.closest('#topbar')) || $('.nav-item.active') || available[0];
     if (!target) return false;
+    if (entering) visited.add(page);
     focus(target, false);
     return true;
   }
@@ -144,20 +159,27 @@
     const list = el.closest(lists);
     const siblings = list ? [...list.querySelectorAll(focusable)].filter(item => !item.matches(secondary)) : [];
     last = { el, list, index: Math.max(0, siblings.indexOf(el)), view: state.view };
-    const row = el.closest('.row');
+    const row = el.closest(horizontal);
     if (row) rowMemory.set(row, el);
   }
 
   function move(dx, dy) {
     const active = document.activeElement;
+    // Dalle sezioni Film e Serie TV si scende su Dettagli. Il cuore è più
+    // vicino alla barra, ma deve restare un'azione esplicita con la freccia destra.
+    if (dy > 0 && active.closest('#nav')) {
+      const primary = $('#view-' + state.view + ' .am-spotlight .am-primary');
+      if (primary && visible(primary)) return focus(primary);
+    }
     const target = pick(active.getBoundingClientRect(),
       // Scendendo si va dritti a copertine ed episodi: i comandi accanto al titolo si raggiungono risalendo.
-      candidates().filter(el => el !== active && !(dy > 0 && el.matches('.section-head *, .episode-heading *') &&
-        el.closest('.section, .view')?.querySelector('.row .card, .ep-grid .ep-cell'))).map(el => ({ el, rect: el.getBoundingClientRect() })), dx, dy)?.el;
+      candidates().filter(el => el !== active && !(dy > 0 && el.matches('.section-head *, .episode-heading *, .am-heading *') &&
+        el.closest('.section, .am-shelf, .view')?.querySelector('.row .card, .ep-grid .ep-cell, .am-posters button, .am-grid button')))
+        .map(el => ({ el, rect: el.getBoundingClientRect() })), dx, dy)?.el;
     if (!target) return;
     // Tornando su una riga si riprende dal titolo su cui eri.
-    const row = dy && target.closest('.row');
-    const remembered = row && row !== active.closest('.row') && rowMemory.get(row);
+    const row = dy && target.closest(horizontal);
+    const remembered = row && row !== active.closest(horizontal) && rowMemory.get(row);
     focus(remembered?.isConnected && visible(remembered) ? remembered : target);
   }
 
@@ -218,6 +240,8 @@
     const emptyHint = 'Scrivi almeno due caratteri per vedere i suggerimenti';
     new MutationObserver(() => {
       if (!dialog.open) return;
+      // Indietro da una scheda di film o serie ripristina il suggerimento scelto.
+      if (results.contains(document.activeElement)) return;
       lastKey = keyboard.firstElementChild;
       lastItem = null;
       hint.textContent = emptyHint;
@@ -244,7 +268,7 @@
       if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
       const from = active === input ? 'input' : results.contains(active) ? 'suggestions'
         : active.closest('#search-form') ? 'tools' : active.matches('.tv-keys > :nth-child(-n+10)') ? 'first-row' : '';
-      const item = lastItem?.isConnected ? lastItem : results.querySelector('button');
+      const item = lastItem?.isConnected ? lastItem : results.querySelector('button.gq-item') || results.querySelector('button');
       const destination = searchJump(from, key, !!item);
       if (!destination) return false;
       focus(destination === 'suggestions' ? item : destination === 'tools' ? native : lastKey);
@@ -257,8 +281,8 @@
   function actionsFor(el) {
     const episode = el.closest('.ep-item')?.querySelector('.ep-more');
     if (episode && el.matches('.ep-cell')) return () => episode.click();
-    const card = el.matches('.card-open') && el.closest('.card');
-    const buttons = card ? [...card.querySelectorAll('.tool-btn, .fav-btn')] : [];
+    const card = el.matches('.card-open, .am-tile, .am-catalog-card') && el.closest('.card, .am-resume, .am-poster-item');
+    const buttons = card ? [...card.querySelectorAll('.tool-btn, .fav-btn, .am-heart')] : [];
     if (!buttons.length) return null;
     return () => showMenu($('#episode-menu'), el, buttons.map(button => {
       const glyph = button.querySelector('use')?.getAttribute('href').split('#')[1] || 'dots';
@@ -370,7 +394,8 @@
     }
     if (onVideo) {
       const action = dy < 0 && [...document.querySelectorAll('.episode-action')].find(visible);
-      const target = action || $('#p-play');
+      const command = dy < 0 && [...document.querySelectorAll('#p-top :is(#am-download, #am-switch):enabled')].find(visible);
+      const target = action || command || $('#p-play');
       if (visible(target)) target.focus({ preventScroll: true });
       return true;
     }
@@ -441,6 +466,9 @@
     queue.innerHTML = icon('list') + '<span>Episodi</span>';
     queue.onclick = () => openQueue();
     $('#p-shortcuts').before(queue);
+    // La testata della finestra non è visibile sulla TV a schermo intero.
+    // Manteniamo i pulsanti originali e i loro gestori anche nel lettore TV.
+    $('#p-top').append(...document.querySelectorAll('.watch-header :is(#am-download, #am-switch)'));
     $('#player').addEventListener('focus', () => document.body.classList.remove('tv-queue'));
     $('#player').addEventListener('play', wake);
 
@@ -465,7 +493,7 @@
           hideDock();
           return true;
         }
-        if (state.view === 'home' && scrollY > 40) {
+        if ((state.view === 'home' || state.view === 'discover') && scrollY > 40) {
           focus($('.nav-item.active'));
           return true;
         }

@@ -31,7 +31,7 @@ async function setup(t) {
   const folder = path.join(root, 'media');
   const dataDir = path.join(root, 'data');
   return {
-    service: (build = 'desktop') => createDownloadService({ sources: {}, dataDir, folder, build }),
+    service: (build = 'desktop', tv = false) => createDownloadService({ sources: {}, dataDir, folder, build, tv }),
     folder, mirror: path.join(dataDir, 'downloads-index.json'), index: path.join(folder, ROOT, 'index.json'),
   };
 }
@@ -64,7 +64,7 @@ async function download(_url, file, { onProgress }) {
   return { status: 200, contentType: 'video/mp4' };
 }
 
-test('la coda riservata al desktop non è accessibile via HTTP, web o Android', async t => {
+test('la coda del catalogo è riservata al lettore desktop e TV, mai accessibile via HTTP', async t => {
   const { service } = await setup(t);
   const input = request();
   assert.equal(validRequest(input), false);
@@ -74,6 +74,10 @@ test('la coda riservata al desktop non è accessibile via HTTP, web o Android', 
     assert.equal((await api(app, { episodes: [input] })).status, 400);
     assert.deepEqual((await api(app)).data.items, []);
   }
+  const tv = service('android', true);
+  assert.equal(typeof tv.enqueueCatalog, 'function');
+  assert.equal((await api(tv, { episodes: [input] })).status, 400);
+  assert.equal(service('web', true).enqueueCatalog, undefined);
 });
 
 test('URL anonimi e metadati convalidati prima di accodare', async t => {

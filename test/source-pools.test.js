@@ -76,6 +76,16 @@ test('passa dal vecchio dominio automatico al primo indirizzo attivo dopo la ver
   }
 });
 
+test('se il DNS restituisce solo indirizzi privati blocca la fonte e indica il motivo', async t => {
+  t.mock.method(dns, 'lookup', (_host, _options, callback) => callback(null, [{ address: '172.16.0.2', family: 4 }]));
+  const registry = createDomainRegistry(url => new Promise((resolve, reject) => {
+    publicLookup(new URL(url).hostname, {}, error => error ? reject(error) : resolve(community));
+  }));
+  const status = await registry.check('streamingcommunity');
+  assert.equal(status.ok, false);
+  assert.equal(status.pool[0].reason, 'Il DNS indica un indirizzo non pubblico');
+});
+
 test('non rivela dettagli degli errori di rete nelle motivazioni', async () => {
   const registry = createDomainRegistry(async () => { throw new Error('Dati riservati'); });
   const status = await registry.check('eurostreaming');
@@ -394,7 +404,7 @@ test('la cache non serve risultati dopo una verifica fallita, un blocco o un pro
   }
 });
 
-test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo le due fonti HTML', async t => {
+test('il catalogo desktop resta escluso dalla pagina web e dai telefoni e accetta solo le due fonti HTML', async t => {
   const sources = require('../sources');
   const server = require('../server');
   const original = sources.domains;
