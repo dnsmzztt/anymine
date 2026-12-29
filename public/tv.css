@@ -132,6 +132,8 @@
 .tv.anymine .am-spotlight .am-actions { margin-top: 17px; }
 .tv.anymine #main .am-spotlight button:focus { outline: 3px solid white; outline-offset: 3px; }
 .tv.anymine #main .am-spotlight .am-primary:focus { background: #d7c7ff; }
+/* Mantieni il contrasto anche quando il tema desktop rende trasparente il pulsante. */
+.tv.anymine #main .btn.ghost:focus { background: #fff; color: #14121f; border-color: #fff; }
 .tv.anymine #am-browse { gap: 8px; scroll-margin-top: 28px; }
 .tv.anymine #am-browse .am-tabs { gap: 4px; }
 .tv.anymine #am-browse :is(button, select) { scroll-margin-block: 28px; }
@@ -168,6 +170,9 @@
 .tv body.watching { overflow: hidden; }
 .tv body.watching :is(#topbar, .watch-header) { display: none; }
 .tv body.watching #view-player { position: static; }
+/* Quando il video è nella vista nativa, il tag vuoto mantiene il focus del
+   telecomando. Nascondi il poster predefinito di Android dietro i comandi. */
+.tv.anymine #view-player.am-catalog-player #player:not([src]) { opacity: 0; }
 .tv .player-frame { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100vh; max-width: none; max-height: none;
   margin: 0; border: 0; border-radius: 0; box-shadow: none; aspect-ratio: auto; background: #000; }
 .tv .player-frame:not(:fullscreen) .p-top { display: flex; padding: 28px var(--gutter) 40px; }
