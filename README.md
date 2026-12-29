@@ -168,7 +168,7 @@ Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta
 
 Questa funzione richiede entrambe le build aggiornate. La versione di prova TV si compila da `android/` con `./gradlew :app:assembleDebug -PtvDebug` e usa il pacchetto separato `it.anymine.tv`. Per gli aggiornamenti di questa copia conserva la stessa chiave di debug.
 
-Con AnyMine chiusa su entrambi i dispositivi, installa la build di prova e autorizza il PC tramite ADB. Dal progetto esegui il comando seguente con l’indirizzo della TV, l’identificativo restituito da `adb devices` e il percorso assoluto della cartella `library` del profilo AnyMine su PC. Occorrono OpenSSL con `-addext` e ADB nel PATH oppure i percorsi degli eseguibili nelle variabili `OPENSSL` e `ADB`.
+Con AnyMine chiusa su entrambi i dispositivi, installa la build di prova e autorizza il PC tramite ADB. Dal progetto esegui il comando seguente con l’indirizzo della TV, l’identificativo restituito da `adb devices` e il percorso assoluto della cartella `library` del profilo AnyMine su PC. Occorrono OpenSSL e ADB nel PATH oppure i percorsi degli eseguibili nelle variabili `OPENSSL` e `ADB`.
 
 ```sh
 node scripts/pair-tv.js IP_TV DISPOSITIVO_ADB CARTELLA_LIBRERIA_PC

@@ -13,10 +13,18 @@ function createPair(host, openssl = 'openssl') {
   if (!local(host)) throw new Error('Indica un indirizzo IPv4 della rete di casa.');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-pair-'));
   function identity(name) {
+    // Non ereditare le estensioni della configurazione OpenSSL del computer.
+    // Ciascun certificato identifica un solo dispositivo e non è una CA.
+    const config = [
+      '[req]', 'prompt = no', 'distinguished_name = identity', 'x509_extensions = device',
+      '[identity]', 'CN = ' + name + '.anymine.invalid',
+      '[device]', 'basicConstraints = critical,CA:FALSE', 'subjectKeyIdentifier = hash',
+      'authorityKeyIdentifier = keyid:always', 'subjectAltName = DNS:' + name + '.anymine.invalid',
+      'extendedKeyUsage = ' + (name === 'tv' ? 'serverAuth' : 'clientAuth'), '',
+    ];
+    fs.writeFileSync(path.join(tmp, 'device.cnf'), config.join('\n'), { mode: 0o600 });
     const cert = execFileSync(openssl, ['req', '-new', '-x509', '-newkey', 'rsa:2048',
-      '-nodes', '-keyout', name + '.pem', '-days', '3650', '-sha256',
-      '-subj', '/CN=' + name + '.anymine.invalid', '-addext', 'subjectAltName=DNS:' + name + '.anymine.invalid',
-      '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=' + (name === 'tv' ? 'serverAuth' : 'clientAuth')],
+      '-nodes', '-keyout', name + '.pem', '-days', '3650', '-sha256', '-config', 'device.cnf'],
     { cwd: tmp, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const key = fs.readFileSync(path.join(tmp, name + '.pem'), 'utf8');
     return { cert, key };
@@ -28,7 +36,7 @@ function createPair(host, openssl = 'openssl') {
       android: { build: 'android', ...tv, peer: pc.cert },
     };
   } finally {
-    for (const name of ['pc.pem', 'tv.pem']) fs.rmSync(path.join(tmp, name), { force: true });
+    for (const name of ['pc.pem', 'tv.pem', 'device.cnf']) fs.rmSync(path.join(tmp, name), { force: true });
     fs.rmdirSync(tmp);
   }
 }

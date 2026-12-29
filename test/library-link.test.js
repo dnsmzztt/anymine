@@ -8,14 +8,26 @@ const os = require('node:os');
 const https = require('node:https');
 const { once } = require('node:events');
 const { spawnSync } = require('node:child_process');
+const { X509Certificate } = require('node:crypto');
 const { createPair } = require('../scripts/pair-tv');
 
 const host = '127.0.0.1';
 const openssl = process.platform === 'win32' ? 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe' : 'openssl';
-const help = spawnSync(openssl, ['req', '-help'], { encoding: 'utf8', windowsHide: true });
-const skip = [help.stdout, help.stderr].join('').includes('-addext') ? false : 'OpenSSL con -addext non disponibile';
+const help = spawnSync(openssl, ['version'], { encoding: 'utf8', windowsHide: true });
+const skip = help.error?.code === 'ENOENT' ? 'OpenSSL non installato' : false;
 let pair;
 before(() => { if (!skip) pair = createPair(host, openssl); });
+
+test('ogni certificato di abbinamento appartiene a un solo dispositivo e al suo ruolo TLS', { skip }, () => {
+  for (const [peer, name, usage] of [[pair.desktop, 'pc', '1.3.6.1.5.5.7.3.2'], [pair.android, 'tv', '1.3.6.1.5.5.7.3.1']]) {
+    const cert = new X509Certificate(peer.cert);
+    assert.equal(cert.ca, false);
+    assert.equal(cert.subjectAltName, 'DNS:' + name + '.anymine.invalid');
+    assert.deepEqual(cert.keyUsage, [usage]);
+    assert.equal(cert.subject, cert.issuer);
+    assert.ok(cert.verify(cert.publicKey));
+  }
+});
 
 // Lo store acquisisce la cartella al caricamento. Isoliamo le due istanze senza
 // cambiare i moduli già caricati né accedere alle cartelle di profilo dell'app.
