@@ -134,6 +134,7 @@ async function start() {
   app.on('window-all-closed', () => { server?.close(); app.quit(); });
   if (migrate) await migrate(port);
   await app.whenReady();
+  await require('./source-dns')(app, require('electron').net);
   seed?.();
   await openLibrary();
 }

@@ -159,7 +159,11 @@ function parseTitle(html, origin, path, type) {
   });
   const target = origin + watch;
   if (type === 'film') {
-    if (link && positive(row.scws_id)) result.episodes.push({ season: 1, episode: 1, title: item.title, target, mediaId: row.scws_id });
+    // Per le edizioni TS il lettore può usare la variante della stessa scheda.
+    // Quando esce in HD il catalogo può conservare anche la variante precedente.
+    const variant = row.quality === 'TS' && row.cam?.title_id === row.id && positive(row.cam.scws_id);
+    const mediaId = variant ? row.cam.scws_id : row.scws_id;
+    if (link && positive(mediaId)) result.episodes.push({ season: 1, episode: 1, title: item.title, target, mediaId });
     return result;
   }
 

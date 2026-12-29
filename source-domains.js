@@ -32,15 +32,33 @@ for (const [ip, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['
   privateIPs.addSubnet(ip, bits, 'ipv6');
 }
 
+// Solo il processo principale desktop fornisce un resolver per le fonti.
+// Il controllo degli aggiornamenti e il collegamento in LAN restano separati.
+let sourceResolver;
+function setSourceResolver(resolve) {
+  sourceResolver = resolve;
+}
+
+function publicAddress(address, family = net.isIP(address)) {
+  return family === 4 ? !privateIPs.check(address) :
+    family === 6 && globalIPv6.check(address, 'ipv6') && !privateIPs.check(address, 'ipv6');
+}
+
 function publicLookup(host, options, callback) {
-  dns.lookup(host, { ...options, all: true }, (error, addresses) => {
+  function finish(error, addresses) {
     if (error) return callback(error);
-    const safe = addresses.filter(({ address, family }) => family === 4 ? !privateIPs.check(address) :
-      family === 6 && globalIPv6.check(address, 'ipv6') && !privateIPs.check(address, 'ipv6'));
+    if (!addresses.length) return callback(Object.assign(new Error('Dominio non raggiungibile'), { code: 'ENOTFOUND' }));
+    const safe = addresses.filter(({ address, family }) => publicAddress(address, family));
     if (!safe.length) return callback(Object.assign(new Error('Indirizzo di rete non pubblico.'), { code: 'ENONPUBLIC' }));
     if (options.all) return callback(null, safe);
     callback(null, safe[0].address, safe[0].family);
-  });
+  }
+  if (!sourceResolver || host === 'raw.githubusercontent.com' || host === 'api.aniskip.com' ||
+      !host.includes('.') || /\.(?:local|localhost|lan|home\.arpa)\.?$/i.test(host)) {
+    return dns.lookup(host, { ...options, all: true }, finish);
+  }
+  sourceResolver(host, options.family).then(addresses => finish(null, addresses), () =>
+    finish(Object.assign(new Error('Dominio non raggiungibile'), { code: 'ENOTFOUND' })));
 }
 
 function providerOrigin(source, value, redirect = false) {
@@ -538,4 +556,4 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
   return { state, check, remove, refresh, monitor, catalog, directoryHome, failover, onCatalogOrigin, get refreshing() { return Boolean(refreshing); } };
 }
 
-module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup, canFailover, redirectOrigin };
+module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup, publicAddress, setSourceResolver, canFailover, redirectOrigin };

@@ -11,6 +11,8 @@ AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le u
 
 ### Indirizzi delle fonti desktop
 
+Su Windows e macOS AnyMine verifica Cloudflare all'avvio e usa il suo servizio DNS su HTTPS per risolvere i nomi dei server delle fonti, delle immagini e dei video. Cloudflare riceve i nomi dei domini richiesti. Se la verifica fallisce o supera 1,5 secondi, l'app può usare il DNS di sistema. Non occorre modificare le impostazioni del computer o del router. La configurazione è interna all'app desktop e non si trasferisce alla TV con la libreria.
+
 In **Fonti** scegli un servizio per vedere il dominio in uso, gli indirizzi di riserva e l’esito dell’ultimo controllo. **Verifica** riprova la fonte selezionata. **Aggiorna elenco** controlla tutte le fonti. Per aggiungere un dominio personale inserisci il suo indirizzo HTTPS e scegli **Verifica e usa**. Gli indirizzi manuali restano salvati anche quando cambia la lista condivisa.
 
 Per eliminare un vecchio indirizzo, premi il **cestino** sulla sua riga e conferma con **Rimuovi**. Puoi togliere anche le riserve incluse nell’app o ricevute da GitHub. Se l’indirizzo è in uso o è l’unico rimasto, scegli prima **Usa** su un’altra riga oppure aggiungi un indirizzo valido. La rimozione vale solo sul dispositivo. AnyMine conserva il dominio tra le esclusioni locali e lo ignora anche dopo un riavvio, un aggiornamento dell’elenco o un reindirizzamento. Per riattivarlo inseriscilo di nuovo e scegli **Verifica e usa**.

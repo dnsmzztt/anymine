@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const http = require('node:http');
 const https = require('node:https');
+const { isIP } = require('node:net');
 const path = require('node:path');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
@@ -33,7 +34,17 @@ function open(url, { headers = {}, signal, redirects = 0, catalogOrigin } = {}) 
     const target = catalogOrigin ? catalogUrl(url, catalogOrigin) : new URL(url);
     if (target.protocol !== 'https:' && target.protocol !== 'http:') return reject(new Error('Indirizzo non supportato'));
     const client = target.protocol === 'https:' ? https : http;
-    const req = client.get(target, { headers: { 'User-Agent': UA, Accept: '*/*', ...headers }, timeout: 30000, signal }, res => {
+    let lookup;
+    if (process.env.ANYMINE_BUILD === 'desktop') {
+      const { publicAddress, publicLookup } = require('../source-domains');
+      // Node non chiama lookup per gli IP espliciti, anche dopo un redirect.
+      const host = target.hostname.replace(/^\[|\]$/g, '');
+      if (isIP(host) && !publicAddress(host)) {
+        return reject(Object.assign(new Error('Indirizzo di rete non pubblico.'), { permanent: true }));
+      }
+      lookup = publicLookup;
+    }
+    const req = client.get(target, { lookup, headers: { 'User-Agent': UA, Accept: '*/*', ...headers }, timeout: 30000, signal }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < 6) {
         res.resume();
         try {
