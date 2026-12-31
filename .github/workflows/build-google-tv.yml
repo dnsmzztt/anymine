@@ -1,0 +1,50 @@
+name: Compila Google TV per la firma locale
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compila e verifica l’APK senza chiavi di firma
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=$(node -p "require('./package.json').version")
+          code=$(node -p "require('./package.json').version.split('.').reduce((n, part) => n * 100 + Number(part), 0)")
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1" > "$RUNNER_TEMP/sdk.log"
+          node android/fetch-node.js
+          (cd android && bash gradlew --no-daemon :app:assembleRelease -PtvRelease -PunsignedTv)
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk dist/GoogleTV-unsigned.apk
+          aapt dump badging dist/GoogleTV-unsigned.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='it.anymine.googletv' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/badging.txt"
+          grep '^leanback-launchable-activity:' "$RUNNER_TEMP/badging.txt"
+          if grep 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          for file in package.json public/app.js public/anymine/app.js public/tv.js public/tv.css public/app-mark.png public/anymine/tv-viewer.js android/node/tv-viewer.js source-pools.json; do
+            unzip -p dist/GoogleTV-unsigned.apk "assets/nodejs-project/$file" | cmp - "$file"
+          done
+          cd dist
+          sha256sum GoogleTV-unsigned.apk | tee GoogleTV.sha256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: google-tv
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            dist/GoogleTV-unsigned.apk
+            dist/GoogleTV.sha256

@@ -130,11 +130,15 @@ ditto -c -k --norsrc --keepParent AnyMine.app "AnyMine-${version}-macOS-arm64.zi
 zip -q -X -r "AnyMine-${version}-Windows-x64.zip" AnyMine -x '*/.DS_Store' '*/._*'
 ```
 
-Allega i tre archivi e l’APK Google TV firmato alla stessa release di `dnsmzztt/anymine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
+Per una release completa, allega i tre archivi e l’APK Google TV firmato alla stessa release di `dnsmzztt/anymine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
+
+Per una correzione solo TV, pubblica con `--latest=false` e aggiorna il link all’APK qui sotto. Tutte le app consultano la stessa release **Latest**, che deve mantenere i pacchetti per Windows e macOS. Le release solo TV si installano manualmente.
 
 ## Android e Google TV
 
-Per Google TV e Android TV scarica [AnyMine 1.2.9 per Google TV](https://github.com/dnsmzztt/anymine/releases/download/v1.2.9/AnyMine-1.2.9-GoogleTV.apk). L’edizione TV pubblica (`it.anymine.googletv`) si installa separatamente dalla 0.7.1 e dalla copia di prova (`it.anymine.tv`). Preferiti, progressi, download e abbinamenti restano nella copia precedente. Conservala se ti servono quei dati. Dopo la prima installazione il pulsante di aggiornamento cerca l’APK Google TV nelle nuove release e verifica versione e firma.
+Per Google TV e Android TV scarica [AnyMine 1.2.10 per Google TV](https://github.com/dnsmzztt/anymine/releases/download/v1.2.10/AnyMine-1.2.10-GoogleTV.apk). Questa correzione solo TV si installa manualmente sopra la **1.2.9 pubblica**. Lascia installata la versione precedente e scegli **Aggiorna** quando Android lo propone per conservare i tuoi dati.
+
+L’edizione TV pubblica (`it.anymine.googletv`) si installa separatamente dalla 0.7.1 e dalla copia di prova (`it.anymine.tv`). Preferiti, progressi, download e abbinamenti restano nella copia precedente. Conservala se ti servono quei dati. Il pulsante di aggiornamento cerca l’APK Google TV nelle release complete e verifica versione e firma.
 
 Su telefoni e tablet l’ultima versione pubblica resta [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1).
 
@@ -145,6 +149,7 @@ AnyMine per Android 7 o successivo usa [Node per Android](https://github.com/nod
 Su telefoni e tablet resta la pagina Anime. Su Google TV e Android TV trovi **Home, Anime, Film e Serie TV** con la stessa ricerca e le stesse sezioni del desktop. Per Film e Serie TV il lettore online supporta StreamingCommunity. Usa una WebView aggiornata per riprodurre il video in una vista separata. **Apri file** richiede un selettore di video installato sulla TV.
 
 - Le frecce passano da un titolo all’altro e ogni riga ricorda la posizione. **OK** premuto a lungo apre le altre azioni, come **Segna come visto** o **Preferiti**.
+- In **Continua a guardare**, quando rimuovi un titolo la selezione passa al successivo senza tornare in cima. Se rimuovi l’ultimo a destra, passa al precedente. Se svuoti la fila, passa alla sezione successiva disponibile.
 - In **Cerca**, scrivi almeno due caratteri. Dalla prima fila di lettere premi **↑** per entrare nei suggerimenti. Usa **← →** per scorrerli e **OK** per aprire il titolo. **↓** torna all’ultimo tasto. Puoi anche scegliere **Tutti i risultati** o **Tastiera di sistema**.
 - Il video parte a tutto schermo. **OK** mette in pausa, **←** e **→** cambiano posizione con salti più lunghi se tieni premuto, **↓** raggiunge i comandi e **Episodi** apre l’elenco.
 - **Indietro** nasconde prima i comandi, poi torna alla scheda e alla Home.
@@ -167,6 +172,8 @@ npm run build:android
 Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta. L'APK firmato si trova in `android/app/build/outputs/apk/release/app-release.apk` e prende la versione da `package.json`. La chiave di firma non sta nel repository: la build la legge da `~/.anymine/android/signing.properties` (con `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) o dal file indicato in `ANYMINE_ANDROID_SIGNING`. Usa sempre la stessa chiave: Android installa un aggiornamento solo se è firmato come la versione già presente. Senza la chiave originale la build di rilascio si interrompe.
 
 Per compilare l’edizione pubblica Google TV usa `node android/fetch-node.js` e poi, nella cartella `android/`, `./gradlew :app:assembleRelease -PtvRelease`. La configurazione della firma TV segue lo stesso formato in `~/.anymine/google-tv/signing.properties` oppure `ANYMINE_TV_SIGNING`. Con `-PtvRelease -PunsignedTv` la compilazione produce un APK intermedio da firmare localmente. Prima di pubblicare verifica la firma e il nome `AnyMine-<versione>-GoogleTV.apk`. Conserva una copia privata della chiave e della configurazione fuori dal repository.
+
+Puoi avviare la compilazione da GitHub Actions con `gh workflow run build-google-tv.yml --ref main`. L’archivio `google-tv` contiene l’APK intermedio e la sua impronta SHA-256. Verifica l’impronta, firma l’APK sul PC e confronta il certificato con quello dell’ultima edizione TV pubblica prima di caricare il file firmato.
 
 ### Abbinare il PC alla TV per la prova locale
 
