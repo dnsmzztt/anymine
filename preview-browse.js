@@ -18,6 +18,21 @@ const empty = { items: [], hasMore: false, total: 0 };
 
 class InvalidCatalog extends Error {}
 
+// L'archivio può arrivare come pagina HTML oppure come elenco JSON paginato.
+// I collegamenti di paginazione non sono attendibili: ricostruiamo sempre la richiesta.
+function communityArchive(text, page) {
+  if (text.trimStart().startsWith('{')) {
+    let data;
+    try { data = JSON.parse(text); } catch { throw new InvalidCatalog(); }
+    if (data.current_page !== page || !Number.isSafeInteger(data.per_page) ||
+        data.per_page < 1 || data.per_page > communityPageSize) throw new InvalidCatalog();
+    return { titles: data.data, total: data.total, pageSize: data.per_page };
+  }
+  const data = readPage(text);
+  if (data?.component !== 'Titles/Browse') throw new InvalidCatalog();
+  return { titles: data.props.titles, total: data.props.totalCount, pageSize: communityPageSize };
+}
+
 function parameters({ source, q = '', type = 'all', section = 'latest', page = 1 } = {}) {
   if (!['streamingcommunity', 'eurostreaming'].includes(source) || !['all', 'film', 'tv'].includes(type) ||
       !sections.includes(section) || typeof q !== 'string' || q.length > 120 || /[\x00-\x1f\x7f-\x9f]/.test(q) ||
@@ -162,14 +177,13 @@ function createBrowse({ read, domains, parse }) {
     if (genre) params.set('genre[]', genre);
     if (q) params.set('search', q);
     const path = '/it/archive' + (params.size ? '?' + params : '');
-    return load(source, origin, path, html => {
-      const data = readPage(html);
-      const { titles, totalCount: total } = data?.props || {};
-      if (data?.component !== 'Titles/Browse' || !Array.isArray(titles) || titles.length > communityPageSize ||
+    return load(source, origin, path, text => {
+      const { titles, total, pageSize } = communityArchive(text, page);
+      if (!Array.isArray(titles) || titles.length > pageSize ||
           !Number.isSafeInteger(total) || total < titles.length) throw new InvalidCatalog();
       const items = filter(titles.map(row => fromTitle(row, origin)).filter(Boolean), type);
       if (titles.length && !items.length) throw new InvalidCatalog();
-      return { items, total, hasMore: titles.length > 0 && page * communityPageSize < total };
+      return { items, total, hasMore: titles.length > 0 && page * pageSize < total };
     });
   }
 
@@ -198,7 +212,8 @@ function createBrowse({ read, domains, parse }) {
       next = current();
       if (!next || next.origin === origin) {
         if (typeof domains.failover !== 'function') throw error;
-        next = redirect ? await domains.failover(args.source, origin, location) : await domains.failover(args.source, origin);
+        next = await domains.failover(args.source, origin, redirect ? location : undefined,
+          { recheckHome: isCommunity && !redirect });
       }
     }
     if (!next?.ok || !next.origin) throw new Error('offline');

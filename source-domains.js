@@ -267,7 +267,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     return { reason: signal.aborted ? 'Tempo di attesa scaduto' : 'Troppi reindirizzamenti' };
   }
 
-  async function verify(source, manual, full, unavailable, suggested) {
+  async function verify(source, manual, full, unavailable, suggested, recheckHome = false) {
     const entry = state[source];
     let signal = AbortSignal.timeout(unavailable ? 5000 : 9000);
     const options = manual ? [manual] : entry.pool.map(row => row.origin);
@@ -324,6 +324,17 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
           origin = await attempt(added.map(row => row.origin));
         }
       }
+    }
+    // Un guasto al solo archivio non deve disattivare anche film e serie.
+    // Prima di conservare l'indirizzo, verifica la Home senza ripetere la richiesta fallita.
+    if (!origin && recheckHome && unavailable && !suggested && source === community) {
+      try {
+        const home = await probe(source, unavailable, AbortSignal.timeout(3000));
+        if (home.origin === unavailable) {
+          origin = unavailable;
+          results.set(origin, { ok: true, items: home.items });
+        }
+      } catch { /* Anche la Home non risponde. */ }
     }
     if (origin && suggested && results.get(suggested)?.ok) {
       results.set(unavailable, { ok: true, redirectTo: origin });
@@ -390,7 +401,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
 
   // Una richiesta fallita invalida la scelta anche prima della scadenza
   // della cache. Ricerche e schede simultanee condividono la stessa verifica.
-  async function failover(source, failedOrigin, location) {
+  async function failover(source, failedOrigin, location, { recheckHome = false } = {}) {
     if (!media.includes(source)) throw new Error('Fonte non valida.');
     const failed = providerOrigin(source, failedOrigin);
     let suggested;
@@ -404,7 +415,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       const current = state[source];
       // Una scelta manuale o un'altra richiesta potrebbe aver già risolto il problema.
       if (current.origin !== failed || !current.ok) return { ...current };
-      return verify(source, null, false, failed, suggested);
+      return verify(source, null, false, failed, suggested, recheckHome);
     }, 'switch:' + failed);
   }
 

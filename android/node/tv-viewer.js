@@ -50,8 +50,15 @@ function inPage(config, helpers) {
       if (media?.error) return report({ error: true });
       if (!media || (!started && media.paused && !media.completed && tries < 2)) return;
       if (!isolateSurface('video[data-anymine-video]')) return;
-      checked = started = true;
+      // controlVideo ha già applicato il punto di ripresa. Con i soli metadati
+      // la WebView mostrerebbe ancora il poster al posto del primo fotogramma.
       resume = 0;
+      if (!started) {
+        const video = document.querySelector('video[data-anymine-video]');
+        if (video.hasAttribute('poster')) video.removeAttribute('poster');
+        if (video.readyState < 2) return;
+        checked = started = true;
+      }
       report(media);
     });
     return;

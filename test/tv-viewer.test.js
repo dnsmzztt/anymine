@@ -135,6 +135,46 @@ function surface(session) {
   return { act: frames[0].__anymineVideo, elements };
 }
 
+test('la TV avvia il film ma non mostra il poster mentre attende il primo fotogramma', async () => {
+  const { send } = fixture();
+  await send('details', film);
+  const { ticket } = (await send('play', selection)).data;
+  const { act, elements } = surface((await send('session', { ticket }, internal)).data);
+  const video = elements[2];
+  const status = () => act({ action: 'state' });
+  video.readyState = 1;
+  video.setAttribute('poster');
+  assert.ok(!status());
+  assert.equal(video.paused, false);
+  assert.equal(video.hasAttribute('poster'), false);
+  assert.ok(!status());
+  video.readyState = 2;
+  assert.equal(status().paused, false);
+  video.readyState = 1;
+  act({ action: 'pause' });
+  assert.equal(status().paused, true);
+});
+
+test('la TV segnala subito il flusso diretto e attende il fotogramma se torna alla WebView', async () => {
+  const { send } = fixture();
+  await send('details', film);
+  const { ticket } = (await send('play', selection)).data;
+  const { act, elements } = surface((await send('session', { ticket }, internal)).data);
+  const video = elements[2];
+  const status = () => act({ action: 'state' });
+  video.readyState = 1;
+  video.currentSrc = 'https://vixcloud.cc/test.mp4';
+  video.getAttribute = name => name === 'src' ? video.currentSrc : null;
+  assert.equal(status().direct, video.currentSrc);
+  act({ action: 'fallback', position: 138, duration: 5400 });
+  assert.equal(video.currentTime, 138);
+  assert.equal(video.paused, false);
+  assert.ok(!status());
+  video.currentTime = 139;
+  video.readyState = 2;
+  assert.equal(status().position, 139);
+});
+
 test('il lettore TV riprende il film, riceve pausa e salto, interrompe i comandi se cambia il video', async () => {
   const { send } = fixture();
   await send('details', film);

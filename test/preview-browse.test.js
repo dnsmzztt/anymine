@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createBrowse } = require('../preview-browse');
-const { defaults } = require('../source-domains');
+const { defaults, createDomainRegistry } = require('../source-domains');
 const { parse } = require('../catalog-parser');
 
 const community = 'streamingcommunity';
@@ -19,6 +19,57 @@ const archive = (titles, totalCount = titles.length) => markup('Titles/Browse', 
 const sample = { name: 'Inception', type: 'movie', id: 2353, slug: 'inception', score: '8.8',
   last_air_date: '2010-07-16', images: [{ type: 'poster', filename: 'abc.webp' }], secret: 'private' };
 const series = { id: 10426, slug: 'la-gabbia', name: 'La gabbia', type: 'tv', seasons_count: 2 };
+
+test('Home e ricerca leggono anche il nuovo archivio JSON paginato di StreamingCommunity', async () => {
+  const calls = [];
+  const browse = createBrowse({ domains, parse, read: async url => {
+    const u = new URL(url);
+    calls.push(u.pathname + u.search);
+    const page = Number(u.searchParams.get('page') || 1);
+    return response({ current_page: page, per_page: 2, total: 3, data: page === 1 ? [sample, series] : [series],
+      next_page_url: 'https://other.example/archivio' });
+  } });
+  const first = await browse({ source: community });
+  assert.deepEqual(first.items.map(item => item.title), [sample.name, series.name]);
+  assert.equal(first.items[0].secret, undefined);
+  assert.equal(first.hasMore, true);
+  const next = await browse({ source: community, page: 2 });
+  assert.equal(next.hasMore, false);
+  assert.equal(next.items[0].title, series.name);
+  const views = await browse({ source: community, type: 'film', section: 'views' });
+  assert.deepEqual(views.items.map(item => item.title), [sample.name]);
+  const search = await browse({ source: community, q: series.name });
+  assert.equal(search.items[0].title, series.name);
+  assert.deepEqual(calls, ['/it/archive', '/it/archive?lang=it&page=2', '/it/archive?sort=views&type=movie',
+    '/it/archive?search=La+gabbia']);
+});
+
+test('l’archivio JSON rifiuta pagine incongruenti, dati non validi e liste fuori limite', async () => {
+  const valid = { current_page: 1, per_page: 60, total: 1, data: [sample] };
+  for (const bad of [{ current_page: 2 }, { per_page: 0 }, { per_page: 61 }, { total: '1' }, { total: 0 },
+    { data: {} }, { data: [{ ...sample, public: false }] }, { per_page: 1, total: 2, data: [sample, series] }]) {
+    const browse = createBrowse({ domains, parse, read: async () => response({ ...valid, ...bad }) });
+    assert.equal((await browse({ source: community })).ok, false);
+  }
+});
+
+test('un errore sui popolari lascia disponibili i film recenti se la Home risponde ancora', async () => {
+  const origin = require('../source-pools.json')[community][0];
+  const sliders = [{ name: 'latest', label: 'Novità', titles: [sample, series] }];
+  let probes = 0;
+  const registry = createDomainRegistry(async url => {
+    if (url !== origin + '/') return { status: 404, text: '' };
+    probes++;
+    return response('<title>StreamingCommunity</title>' + markup('Home/Home', { sliders }).text);
+  });
+  const browse = createBrowse({ domains: registry, parse, read: async url => url.endsWith('/it/movies')
+    ? markup('Home/Movies', { sliders }) : { status: 503 } });
+  assert.equal((await browse({ source: community, section: 'views' })).ok, false);
+  assert.equal(probes, 2);
+  assert.equal(registry.state[community].ok, true);
+  const recent = await browse({ source: community, type: 'film', section: 'cinema' });
+  assert.deepEqual(recent.items.map(item => item.title), [sample.name]);
+});
 
 test('la ricerca di StreamingCommunity usa l’archivio pubblico e dà priorità alle corrispondenze esatte', async () => {
   const calls = [];

@@ -1,12 +1,16 @@
 package it.anymine.app;
 
 import android.annotation.SuppressLint;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -156,6 +160,36 @@ final class TvPlayer {
         view = new WebView(root.getContext());
         view.setAlpha(0f);
         view.setBackgroundColor(Color.BLACK);
+        // Questa WebView è separata dal player Anime: anche qui Android
+        // ingrandirebbe l'icona di riproduzione fino al primo fotogramma.
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
+
+            // Come senza WebChromeClient, la fonte non può aprire finestre di dialogo.
+            @Override
+            public boolean onJsAlert(WebView w, String url, String message, JsResult result) {
+                result.confirm();
+                return true;
+            }
+            @Override
+            public boolean onJsConfirm(WebView w, String url, String message, JsResult result) {
+                result.cancel();
+                return true;
+            }
+            @Override
+            public boolean onJsPrompt(WebView w, String url, String message, String initial, JsPromptResult result) {
+                result.cancel();
+                return true;
+            }
+            @Override
+            public boolean onJsBeforeUnload(WebView w, String url, String message, JsResult result) {
+                result.confirm();
+                return true;
+            }
+        });
         view.setFocusable(false);
         view.setOnTouchListener((v, event) -> true);
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -188,7 +222,7 @@ final class TvPlayer {
                 return null;
             }
             @Override
-            public void onPageStarted(WebView w, String address, android.graphics.Bitmap icon) {
+            public void onPageStarted(WebView w, String address, Bitmap icon) {
                 if (!target.equals(address)) fail();
             }
             @Override
