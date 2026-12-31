@@ -11,11 +11,15 @@ def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
 def parts = pkg.version.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
 def appVersionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
 
-// Chiave di firma fuori dal repository: ~/.anymine/android/signing.properties
-// (o il file indicato da ANYMINE_ANDROID_SIGNING). Serve sempre la stessa chiave per aggiornare l'app.
-def signingFile = file(System.getenv('ANYMINE_ANDROID_SIGNING') ?: "${System.getProperty('user.home')}/.anymine/android/signing.properties")
+// Le edizioni pubbliche per Google TV e telefono hanno firme e aggiornamenti separati.
+def tvRelease = project.hasProperty('tvRelease')
+def unsignedTv = tvRelease && project.hasProperty('unsignedTv')
+def signingPath = tvRelease ? System.getenv('ANYMINE_TV_SIGNING') : System.getenv('ANYMINE_ANDROID_SIGNING')
+def signingDir = tvRelease ? 'google-tv' : 'android'
+def signingFile = file(signingPath ?: "${System.getProperty('user.home')}/.anymine/${signingDir}/signing.properties")
+def signLocally = !unsignedTv && signingFile.exists()
 def signing = new Properties()
-if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+if (signLocally) signingFile.withInputStream { signing.load(it) }
 
 android {
     namespace 'it.anymine.app'
@@ -42,7 +46,7 @@ android {
 
     signingConfigs {
         release {
-            if (signingFile.exists()) {
+            if (signLocally) {
                 for (key in ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']) {
                     if (!signing.getProperty(key)) throw new GradleException("Manca " + key + " in " + signingFile)
                 }
@@ -58,7 +62,7 @@ android {
         release {
             minifyEnabled false
             // Mai la chiave di debug in una release: senza chiave la build si ferma (vedi in fondo).
-            signingConfig signingFile.exists() ? signingConfigs.release : null
+            signingConfig signLocally ? signingConfigs.release : null
         }
     }
 
@@ -94,6 +98,9 @@ android {
 
 // La copia TV di prova può convivere con l'app installata con un'altra chiave.
 androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        if (tvRelease) variant.applicationId.set('it.anymine.googletv')
+    }
     onVariants(selector().withBuildType('debug')) { variant ->
         if (project.hasProperty('tvDebug')) variant.applicationId.set('it.anymine.tv')
     }
@@ -124,10 +131,10 @@ tasks.named('preBuild') {
     }
 }
 
-// Una release va firmata sempre con la stessa chiave, o non si potrà aggiornare l'app installata.
+// In CI si può produrre il solo APK TV intermedio, da firmare sul PC di pubblicazione.
 tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
     doFirst {
-        if (!signingFile.exists()) {
+        if (!signLocally && !unsignedTv) {
             throw new GradleException("Manca la chiave di firma (${signingFile}): le release non si firmano con la chiave di debug.")
         }
     }

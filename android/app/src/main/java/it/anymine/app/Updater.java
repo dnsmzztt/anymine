@@ -197,7 +197,8 @@ final class Updater {
         if (!tag.startsWith("v")) throw new UpdateException(INVALID_RELEASE);
         String next = tag.substring(1);
         if (!newer(next, current)) return false;
-        String name = "AnyMine-" + next + "-Android.apk";
+        boolean googleTv = "it.anymine.googletv".equals(context.getPackageName());
+        String name = "AnyMine-" + next + (googleTv ? "-GoogleTV.apk" : "-Android.apk");
         JSONArray assets = release.optJSONArray("assets");
         JSONObject file = null;
         for (int i = 0; assets != null && i < assets.length(); i++) {
@@ -205,7 +206,7 @@ final class Updater {
             if (asset != null && name.equals(asset.optString("name"))) file = asset;
         }
         if (file == null || !"uploaded".equals(file.optString("state"))) {
-            throw new UpdateException("La nuova versione non è ancora disponibile per Android.");
+            throw new UpdateException("La nuova versione non è ancora disponibile per " + (googleTv ? "Google TV." : "Android."));
         }
         String link = file.optString("browser_download_url");
         String hash = file.optString("digest");

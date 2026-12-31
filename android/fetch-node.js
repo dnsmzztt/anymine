@@ -46,8 +46,9 @@ async function main() {
   try {
     const file = path.join(temp, 'node.zip');
     fs.writeFileSync(file, zip);
-    // tar estrae gli zip sia su macOS sia su Windows 10 e successivi.
-    execFileSync('tar', ['-xf', file, '-C', temp]);
+    // GNU tar sui runner Linux non estrae gli ZIP.
+    if (process.platform === 'linux') execFileSync('unzip', ['-q', file, '-d', temp]);
+    else execFileSync('tar', ['-xf', file, '-C', temp]);
     fs.rmSync(target, { recursive: true, force: true });
     fs.mkdirSync(target, { recursive: true });
     fs.cpSync(path.join(temp, 'bin'), path.join(target, 'bin'), { recursive: true });

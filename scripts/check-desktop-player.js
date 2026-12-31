@@ -88,6 +88,16 @@ async function verify() {
   await run(() => document.querySelector('#p-forward').click());
   await until(() => run(() => !document.querySelector('#player').seeking), 'salto avanti');
   assert.ok(Math.abs(await run(() => document.querySelector('#player').currentTime) - before - 10) < .2);
+  const position = await run(() => document.querySelector('#player').currentTime);
+  for (const language of ['jpn', 'ita']) {
+    await wc.executeJavaScript(`document.querySelector('#player-editions [data-language="${language}"]').click()`);
+    await until(() => wc.executeJavaScript(`state.player?.ready && state.player.version.language === "${language}"`),
+      'cambio lingua ' + language);
+    assert.ok(await run(() => document.querySelector('#player').paused), 'Pausa dopo il cambio lingua');
+    assert.ok(Math.abs(await run(() => document.querySelector('#player').currentTime) - position) < .2,
+      'Posizione dopo il cambio lingua');
+  }
+  console.log('Cambio lingua in pausa verificato in entrambe le direzioni.');
   await run(() => document.querySelector('#p-rewind').click());
   await until(() => run(() => !document.querySelector('#player').seeking), 'salto indietro');
   assert.ok(Math.abs(await run(() => document.querySelector('#player').currentTime) - before) < .2);
