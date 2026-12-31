@@ -249,6 +249,50 @@ test('senza AnyMine il cambio episodio mantiene la pausa e la riproduzione local
   assert.equal(f.timers.size, 0);
 });
 
+test('il cambio lingua dal player conserva il punto e la pausa al termine della richiesta', async () => {
+  for (const paused of [true, false]) {
+    const f = await fixture({ type: 'anime' });
+    const videos = [{ id: 11, language: 'jpn' }, { id: 22, language: 'ita' }];
+    const [from, to] = paused ? videos : [...videos].reverse();
+    const ep = { number: 2, videos };
+    f.state.player = { ready: true, events: new AbortController(), item: { id: 5, slug: 'titolo' },
+      ep, version: from, playlist: 'precedente', nativeSegments: [] };
+    f.context.AbortSignal = AbortSignal;
+    let request, next;
+    f.context.api = async url => {
+      request = url;
+      f.video.currentTime = 53.25;
+      f.video.paused = paused;
+      return { servers: [{ playlist: 'nuova' }] };
+    };
+    f.context.playEpisode = (episode, handoff) => { next = { episode, handoff }; };
+    await f.context.switchPlayerEdition(to.language);
+    assert.equal(request, '/api/unity/stream/5/titolo/' + to.id);
+    assert.equal(next?.episode, ep);
+    assert.equal(next.handoff.version, to);
+    assert.equal(next.handoff.playlist, 'nuova');
+    assert.equal(next.handoff.position, 53.25);
+    assert.equal(next.handoff.paused, paused);
+    assert.equal(next.handoff.fallback.version, from);
+    assert.equal(next.handoff.fallback.playlist, 'precedente');
+  }
+});
+
+test('una risposta tardiva al cambio lingua non riapre la puntata precedente', async () => {
+  const f = await fixture({ type: 'anime' });
+  const videos = [{ id: 11, language: 'jpn' }, { id: 22, language: 'ita' }];
+  f.state.player = { ready: true, events: new AbortController(), item: { id: 5, slug: 'titolo' },
+    ep: { videos }, version: videos[0] };
+  f.context.AbortSignal = AbortSignal;
+  f.context.api = async () => ({ servers: [{ playlist: 'nuova' }] });
+  let reopened = false;
+  f.context.playEpisode = () => { reopened = true; };
+  const pending = f.context.switchPlayerEdition('ita');
+  f.state.player = { ep: { number: 3 } };
+  await pending;
+  assert.equal(reopened, false);
+});
+
 test('i comandi Anime gestiscono la superficie isolata, inclusi seek e schermo intero', async () => {
   const f = await fixture();
   f.click('am-card-play');

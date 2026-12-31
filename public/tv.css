@@ -175,6 +175,8 @@
 .tv.anymine #view-player.am-catalog-player #player:not([src]) { opacity: 0; }
 .tv .player-frame { position: fixed; inset: 0; z-index: 100; width: 100vw; height: 100vh; max-width: none; max-height: none;
   margin: 0; border: 0; border-radius: 0; box-shadow: none; aspect-ratio: auto; background: #000; }
+/* Copri anche l'ultimo fotogramma durante il cambio di puntata o lingua. */
+.tv .player-overlay { background: #000; backdrop-filter: none; }
 .tv .player-frame:not(:fullscreen) .p-top { display: flex; padding: 28px var(--gutter) 40px; }
 .tv.anymine #p-top .p-top-info { min-width: 0; margin-right: auto; }
 .tv.anymine #p-top .p-anime-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

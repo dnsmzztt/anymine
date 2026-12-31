@@ -7,10 +7,13 @@ import android.app.UiModeManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -25,11 +28,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+
+import java.io.IOException;
+import java.io.InputStream;
 
 /** Una WebView a schermo intero sull'interfaccia di AnyMine, servita dal server dentro l'app. */
 public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
+    private ImageView startupLogo;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private boolean askedNotifications;
@@ -92,7 +100,9 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "anyMineAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        web.loadDataWithBaseURL(null, page("Avvio di AnyMine…"), "text/html", "UTF-8", null);
+        if (!isTv() || !showStartupLogo()) {
+            web.loadDataWithBaseURL(null, page("Avvio di AnyMine…"), "text/html", "UTF-8", null);
+        }
         // Android 13+: il tasto e il gesto Indietro arrivano qui (onBackPressed non viene più chiamato
         // nelle versioni recenti); la pagina decide se tornare indietro di un passo o uscire.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -112,9 +122,13 @@ public class MainActivity extends Activity {
             boolean ready = node.waitUntilReady(180000);
             runOnUiThread(() -> {
                 if (isFinishing()) return;
-                if (ready) web.loadUrl(node.baseUrl() + "/__start?t=" + node.token);
-                else web.loadDataWithBaseURL(null, page(node.failure() != null ? node.failure()
-                    : "AnyMine non si è avviato in tempo. Chiudi e riapri l'app." + node.logTail()), "text/html", "UTF-8", null);
+                if (ready) {
+                    web.loadUrl(node.baseUrl() + "/__start?t=" + node.token);
+                } else {
+                    hideStartupLogo();
+                    web.loadDataWithBaseURL(null, page(node.failure() != null ? node.failure()
+                        : "AnyMine non si è avviato in tempo. Chiudi e riapri l'app." + node.logTail()), "text/html", "UTF-8", null);
+                }
             });
         }, "anymine-wait").start();
     }
@@ -122,6 +136,29 @@ public class MainActivity extends Activity {
     private boolean isTv() {
         UiModeManager modes = (UiModeManager) getSystemService(UI_MODE_SERVICE);
         return modes != null && modes.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    // Il logo è già nell'APK, anche mentre il server locale si sta avviando.
+    private boolean showStartupLogo() {
+        try (InputStream input = getAssets().open("nodejs-project/public/app-mark.png")) {
+            Bitmap logo = BitmapFactory.decodeStream(input);
+            if (logo == null) return false;
+            startupLogo = new ImageView(this);
+            startupLogo.setImageBitmap(logo);
+            startupLogo.setContentDescription("AnyMine");
+            startupLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int size = Math.round(getResources().getDisplayMetrics().heightPixels * 0.24f);
+            root.addView(startupLogo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private void hideStartupLogo() {
+        if (startupLogo == null) return;
+        root.removeView(startupLogo);
+        startupLogo = null;
     }
 
     @SuppressWarnings("deprecation")
@@ -211,6 +248,11 @@ public class MainActivity extends Activity {
 
     private final class Client extends WebViewClient {
         @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            hideStartupLogo();
+        }
+
+        @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             closeTvPlayer();
             localPage = isLocal(Uri.parse(url));
@@ -218,6 +260,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            hideStartupLogo();
             localPage = isLocal(Uri.parse(url));
             // Primo controllo appena l'interfaccia è pronta, poi ogni 4 ore come sul computer.
             if (localPage && !checkedUpdates) {
@@ -256,6 +299,12 @@ public class MainActivity extends Activity {
     }
 
     private final class Chrome extends WebChromeClient {
+        @Override
+        public Bitmap getDefaultVideoPoster() {
+            // Sulla TV la WebView allarga la propria icona a tutto schermo fino al primo fotogramma.
+            return isTv() ? Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) : super.getDefaultVideoPoster();
+        }
+
         @Override
         @SuppressWarnings("deprecation")
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {

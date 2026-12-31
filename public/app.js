@@ -1509,6 +1509,7 @@ async function switchPlayerEdition(language) {
     const stream = await unityPlaylist(p.item, p.ep, version, signal);
     if (state.player !== p) return;
     // Il video precedente continua durante la richiesta: acquisisci il punto solo al passaggio.
+    const video = playbackMedia();
     await playEpisode(p.ep, { version, ...stream, position: video.currentTime, paused: video.paused,
       fallback: { version: p.version, playlist: p.playlist, segments: p.nativeSegments } });
   } catch {
