@@ -612,5 +612,37 @@ app.whenReady().then(async () => {
     console.log('Recupero di preferiti e puntata da una ricerca senza anno verificato.');
     console.log('Menu, barra con download' + (preview ? '' : ' e aggiornamenti') + ' e Top 10 verificati a ' + widths.length + ' larghezze, da 360 a 1340 px.');
     console.log('Schede Film e Serie TV, stagioni, ricerca, preferiti, coda download e vetrina Anime verificate offline.');
+
+    win.setContentSize(960, 540);
+    await win.loadURL('https://preview.invalid/?tv=1' + (preview ? '&preview=anymine' : ''));
+    await waitFor('#am-online .ranked .am-catalog-card');
+    const resume = await read(() => {
+      window.anyProgress.replaceData([]);
+      for (const item of window.anyCatalog.entries('film').slice(0, 5)) {
+        window.anyProgress.save(item, { season: 1, episode: 1, position: 240, duration: 5400 });
+      }
+      window.anyMine.refreshResume();
+      const keys = window.anyProgress.continueWatching('film', [], []).map(({ item }) => window.anyCatalogItems.identity(item));
+      const tile = document.querySelectorAll('#am-personal .am-resume .am-tile')[1];
+      tile.focus({ preventScroll: true });
+      tile.scrollIntoView({ block: 'center', behavior: 'instant' });
+      return { keys, y: scrollY, visible: document.querySelectorAll('#am-personal .am-resume').length };
+    });
+    assert.equal(resume.keys.length, 5);
+    assert.equal(resume.visible, 4);
+    assert.ok(resume.y > 0);
+    // Il tasto Menu e la pressione prolungata di OK aprono lo stesso elenco di azioni.
+    for (const key of [...resume.keys.slice(2), resume.keys[0]]) {
+      const after = await read(() => {
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+        const hide = [...document.querySelectorAll('#episode-menu:not([hidden]) button')]
+          .find(button => button.textContent.includes('Rimuovi da Continua a guardare'));
+        hide.focus();
+        hide.click();
+        return { key: document.activeElement.closest('.am-resume')?.dataset.resumeKey, y: scrollY };
+      });
+      assert.deepEqual(after, { key, y: resume.y });
+    }
+    console.log('Telecomando TV: rimozioni consecutive da Continua a guardare senza tornare al banner verificate.');
   } finally { win.destroy(); }
 }).then(() => app.quit(), error => { console.error(error); app.exit(1); });

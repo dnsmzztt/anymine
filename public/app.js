@@ -613,6 +613,36 @@ function animeResumeTools({ animeKey, number, latest }, title) {
   }, () => hideSeries(animeKey, title));
 }
 
+// La Home ricrea anche la griglia, mentre Anime sostituisce solo le schede.
+// Conserva il titolo se è ancora presente, altrimenti scegli quello che ne ha preso il posto.
+function rememberResumeFocus(container) {
+  const active = document.activeElement?.closest('[data-resume-key]');
+  if (!active || !container.contains(active)) return;
+  const index = [...active.parentElement.children].indexOf(active);
+  return () => {
+    const cards = [...(container.querySelector('.am-grid') || container).children];
+    const card = cards.find(item => item.dataset.resumeKey === active.dataset.resumeKey) ||
+      cards[Math.min(index, cards.length - 1)];
+    let target = card?.matches('.am-tile') ? card : card?.querySelector('.am-tile, .card-open');
+    const tv = document.documentElement.classList.contains('tv');
+    if (!target && tv) {
+      // Fila esaurita: passa alla prima scheda visibile della sezione successiva.
+      const section = container.closest('.section') || container;
+      for (let next = section.nextElementSibling; next && !target; next = next.nextElementSibling) {
+        target = [...next.querySelectorAll('.am-catalog-card, .am-tile, .card-open')].find(el => el.getClientRects().length);
+      }
+    }
+    if (!target && container.id === 'am-personal') target = $('[data-view="history"]');
+    target?.focus({ preventScroll: true });
+    if (tv && target) {
+      const box = target.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth) {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
+    }
+  };
+}
+
 function renderResumeRow() {
   const favorites = new Map(state.watchlist.map(item => [item.key, item]));
   const cards = [];
@@ -640,11 +670,11 @@ function renderResumeRow() {
     cards.push(card);
   }
   const row = $('#resume-row');
-  const activeKey = document.activeElement.closest('.resume-card')?.dataset.resumeKey;
+  const restoreFocus = rememberResumeFocus(row);
   $('#resume-section').classList.toggle('hidden', !cards.length);
   row.replaceChildren(...cards);
   updateRowControls(row);
-  if (activeKey) cards.find(card => card.dataset.resumeKey === activeKey)?.querySelector('button').focus({ preventScroll: true });
+  restoreFocus?.();
   if (state.view === 'discover') window.anyMine?.refreshResume?.();
 }
 

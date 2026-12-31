@@ -2,7 +2,7 @@
 
 /* global $, $$, icon, esc, init, showView, state, loadHome, openDetail, openHistory, renderHistory,
    renderWatchlist, scrollContainer, seriesInfoFor, resumeEntries, toast, sourceName, homeRequest, editionLabels, seriesCounts, resumeTools, animeResumeTools,
-   refreshProgressViews, showMenu, updateFavoritesDot, bindAnimeFavorite, reflectFavorite, episodeSeries, watchlistCard, updateRowControls */
+   refreshProgressViews, rememberResumeFocus, showMenu, updateFavoritesDot, bindAnimeFavorite, reflectFavorite, episodeSeries, watchlistCard, updateRowControls */
 
 (() => {
   // La libreria dimostrativa è inclusa solo nella build di anteprima.
@@ -305,16 +305,14 @@
       return { ...entry, live: true, subtitle: onlinePart(entry) + ' · ' + status, action: event => catalog.open(item, undefined, event.currentTarget, source) };
     });
     const personal = $('#am-personal');
-    const active = document.activeElement?.closest?.('.am-resume');
-    const priorIndex = active ? [...active.parentElement.children].indexOf(active) : -1;
+    const restoreFocus = rememberResumeFocus(personal);
     const expanded = records.length > 4 && personal.dataset.expanded === category;
     personal.replaceChildren();
     if (!records.length) {
-      if (active) $('[data-view="history"]').focus({ preventScroll: true });
+      restoreFocus?.();
       return;
     }
     const section = shelf('Continua a guardare', expanded ? records : records.slice(0, 4), 'Cronologia', openHistory);
-    const grid = section.lastElementChild;
     const button = section.querySelector('.am-heading button');
     if (records.length > 4) {
       button.textContent = expanded ? 'Riduci' : 'Vedi tutti';
@@ -326,11 +324,7 @@
       };
     }
     personal.append(section);
-    if (active) {
-      const next = [...grid.children].find(card => card.dataset.resumeKey === active.dataset.resumeKey) ||
-        grid.children[Math.min(priorIndex, grid.children.length - 1)];
-      (next?.querySelector('.am-tile') || button).focus({ preventScroll: true });
-    }
+    restoreFocus?.();
   }
 
   function shelves() {

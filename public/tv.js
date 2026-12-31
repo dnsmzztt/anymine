@@ -287,7 +287,11 @@
     return () => showMenu($('#episode-menu'), el, buttons.map(button => {
       const glyph = button.querySelector('use')?.getAttribute('href').split('#')[1] || 'dots';
       const label = button.title || button.getAttribute('aria-label').split(' · ')[0];
-      return [glyph, label, () => button.click()];
+      return [glyph, label, () => {
+        // Il menu ha preso il focus. Restituiscilo al titolo prima che l'azione ricrei la fila.
+        if (card.hasAttribute('data-resume-key') && el.isConnected) el.focus({ preventScroll: true });
+        button.click();
+      }];
     }));
   }
 
