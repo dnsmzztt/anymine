@@ -185,7 +185,7 @@
 .tv.anymine #p-top .action-btn:focus { background: white; color: #14121f; }
 .tv .p-anime-title { font-size: 20px; }
 .tv .p-ep-info { font-size: 14px; }
-.tv .player-dock { --dock-gutter: var(--gutter); padding-bottom: 26px; }
+.tv .player-dock { --dock-gutter: var(--gutter); padding-bottom: 26px; transition: none; }
 .tv .p-btnrow { gap: 8px; }
 .tv :is(.p-vol, #p-shortcuts, #p-fullscreen, #p-pip) { display: none; }
 .tv :is(.p-btn, .speed-control) { width: 42px; height: 42px; }
@@ -196,8 +196,10 @@
 .tv #view-player:not(:has(#queue-grid .ep-cell + *, #queue-grid .ep-item + .ep-item)) #p-episodes { display: none; }
 .tv .p-time { font-size: 14px; }
 .tv .p-seek::before, .tv .p-seek-buffered, .tv .p-seek-progress { height: 5px; }
-.tv .p-seek:focus::before { background: #ffffff80; }
-.tv .p-seek:focus .p-seek-progress::after { width: 16px; height: 16px; top: -5.5px; right: -8px; background: #fff; }
+.tv .p-seek:focus::before { background: #ffffff70; }
+.tv .p-seek:focus .p-seek-progress { background: #c9afff; }
+.tv .p-seek:focus .p-seek-progress::after { width: 16px; height: 16px; top: -5.5px; right: -8px;
+  background: #fff; box-shadow: 0 0 0 3px #8f68dc, 0 1px 5px 3px #0008; }
 .tv .p-seek-tip { font-size: 15px; padding: 7px 12px; }
 .tv .episode-action:focus { background: #fff; color: #14121f; outline-offset: 2px; }
 

@@ -1,6 +1,6 @@
 'use strict';
 
-/* global $, state, icon, fmtTime, playbackMedia, togglePlay, flashCenter, bumpPlayerUI, resetPlayerUI, showMenu, closeMenus */
+/* global $, state, icon, fmtTime, playbackMedia, togglePlay, flashCenter, bumpPlayerUI, updateSeekUI, showMenu, closeMenus */
 
 // Modalità Google TV: navigazione con il telecomando, video a tutto schermo e azioni con OK premuto a lungo.
 // Si attiva solo nell'app Android su una TV (o con ?tv=1 per provarla dal computer).
@@ -316,6 +316,8 @@
   }
 
   function release(event) {
+    const dx = directions[event.key]?.[0];
+    if (dx && state.player?.seekPreview?.direction === dx) commitSeek(state.player);
     if (event.key !== 'Enter' || !press) return;
     event.preventDefault();
     const { el, timer, long } = press;
@@ -326,12 +328,12 @@
 
   // ------------------------------------------------------------------ player
 
-  let idle, seeking = null;
+  let idle, hideTip;
   function wake() {
     bumpPlayerUI();
     clearTimeout(idle);
     idle = setTimeout(() => {
-      if (!inPlayer() || playbackMedia().paused || queueOpen() || seeking || $('#player-language').open ||
+      if (!inPlayer() || playbackMedia().paused || queueOpen() || state.player.seekPreview || $('#player-language').open ||
           document.querySelector('dialog[open], .popover-menu:not([hidden])')) return;
       if (!document.activeElement.closest('.episode-action')) $('#player').focus({ preventScroll: true });
       hideDock();
@@ -343,28 +345,54 @@
     $('.player-dock').classList.add('hidden-ui');
   }
 
-  // Con una connessione lenta un salto per ogni pressione bloccherebbe il video: si sposta l'anteprima
-  // e il video parte dal punto scelto quando smetti di premere.
+  // Durante la pressione sposta subito la barra. Al rilascio invia un solo salto al lettore.
+  function commitSeek(p) {
+    const preview = p?.seekPreview;
+    if (!preview || preview.committed) return;
+    clearTimeout(preview.timer);
+    if (state.player !== p || playbackMedia() !== preview.media || $('.player-dock').inert) {
+      p.seekPreview = null;
+      return;
+    }
+    preview.committed = true;
+    preview.media.currentTime = preview.target;
+    // La vista nativa comunica la posizione a intervalli. Somma i tocchi ravvicinati
+    // al punto richiesto finché non arriva la conferma, anche a video in pausa.
+    if (p.mediaAdapter) {
+      preview.timer = setTimeout(() => {
+        if (state.player !== p || p.seekPreview !== preview) return;
+        p.seekPreview = null;
+        updateSeekUI();
+      }, 1000);
+    } else p.seekPreview = null;
+    updateSeekUI();
+    hideTip = setTimeout(() => { $('#p-seek-tip').hidden = true; }, 500);
+  }
+
   function seek(direction) {
+    const p = state.player;
     const media = playbackMedia();
-    if (!Number.isFinite(media.duration) || $('.player-dock').inert) return;
-    if (seeking?.direction !== direction) seeking = { presses: 0, target: seeking?.target ?? media.currentTime, timer: seeking?.timer, direction };
-    seeking.target = Math.max(0, Math.min(media.duration - 1, seeking.target + direction * seekStep(seeking.presses++)));
-    wake();
+    if (!Number.isFinite(media.duration) || media.duration <= 0 || $('.player-dock').inert) return;
+    const prev = p.seekPreview?.media === media ? p.seekPreview : null;
+    const presses = prev && !prev.committed && prev.direction === direction ? prev.presses + 1 : 0;
+    // Limita le ripetizioni dei telecomandi più veloci, senza rallentare i tocchi singoli.
+    const now = performance.now();
+    if (presses && now - prev.at < 140) return;
+    const from = prev?.target ?? media.currentTime;
+    const target = Math.max(0, Math.min(media.duration - 0.5, from + direction * seekStep(presses)));
+    clearTimeout(p.seekPreview?.timer);
+    clearTimeout(hideTip);
+    p.seekPreview = { media, target, direction, presses, at: now };
+    // Alcuni telecomandi non inviano il rilascio se nel frattempo cambia il focus.
+    p.seekPreview.timer = setTimeout(() => commitSeek(p), 900);
+    updateSeekUI();
     const tip = $('#p-seek-tip');
     const width = $('#p-seek').clientWidth;
-    tip.textContent = fmtTime(seeking.target);
+    tip.textContent = fmtTime(target);
     tip.hidden = false;
-    tip.style.left = Math.max(30, Math.min(width - 30, width * seeking.target / media.duration)) + 'px';
-    flashCenter((direction > 0 ? '▸▸ ' : '◂◂ ') + fmtTime(seeking.target));
-    clearTimeout(seeking.timer);
-    const p = state.player;
-    seeking.timer = setTimeout(() => {
-      const { target } = seeking;
-      seeking = null;
-      tip.hidden = true;
-      if (state.player === p) playbackMedia().currentTime = target;
-    }, 450);
+    const half = tip.offsetWidth / 2;
+    tip.style.left = Math.max(half, Math.min(width - half, width * target / media.duration)) + 'px';
+    if (document.activeElement === $('#player')) flashCenter((direction > 0 ? '▸▸ ' : '◂◂ ') + fmtTime(target));
   }
 
   function openQueue(open = true) {
@@ -385,21 +413,30 @@
       else move(dx, dy);
       return true;
     }
-    if (event.key === 'Enter' && onVideo) {
-      if (!event.repeat && !$('.player-dock').inert) togglePlay();
+    const onSeek = active.id === 'p-seek';
+    if (event.key === 'Enter' && (onVideo || onSeek)) {
+      if (!event.repeat && !$('.player-dock').inert) {
+        const preview = state.player.seekPreview;
+        if (preview && !preview.committed) commitSeek(state.player);
+        else togglePlay();
+      }
       return true;
     }
     if (!direction) return false;
     const skipping = active.id === 'skip-intro' && $('#stay-here').hidden;
-    if (dx && (onVideo || active.id === 'p-seek' || skipping)) {
+    if (dx && (onVideo || onSeek || skipping)) {
       if (skipping) $('#player').focus({ preventScroll: true });
       seek(dx);
+      return true;
+    }
+    if (onSeek && dy > 0) {
+      $('#p-play').focus({ preventScroll: true });
       return true;
     }
     if (onVideo) {
       const action = dy < 0 && [...document.querySelectorAll('.episode-action')].find(visible);
       const command = dy < 0 && [...document.querySelectorAll('#p-top :is(#am-download, #am-switch):enabled')].find(visible);
-      const target = action || command || $('#p-play');
+      const target = action || command || $('#p-seek');
       if (visible(target)) target.focus({ preventScroll: true });
       return true;
     }

@@ -173,8 +173,58 @@ async function verify() {
   if (mac) restored.show();
   assert.deepEqual(restored.getNormalBounds(), expected);
   assert.equal(await restored.webContents.executeJavaScript('document.querySelector("#player").volume'), .45);
+  await checkTVSeek(restored, origin);
   restored.destroy();
   console.log('Riproduzione, comandi, caratteri e riapertura verificati.');
+}
+
+async function checkTVSeek(win, origin) {
+  win.setContentSize(960, 540);
+  await win.loadURL(origin + '/?tv=1');
+  const run = fn => win.webContents.executeJavaScript('(' + fn + ')()', true);
+  await until(() => run(() => !!document.querySelector('#am-online .am-catalog-card')), 'home TV');
+  await run(() => openDetail({ id: 1, title: 'Oltre il cielo', source: 'unity', slug: 'demo-1' }, '1'));
+  await until(() => run(() => state.player?.ready), 'player TV');
+  const result = await run(() => {
+    const press = (key, type = 'keydown') => document.activeElement.dispatchEvent(
+      new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+    const video = document.querySelector('#player');
+    video.pause();
+    video.currentTime = 10;
+    video.focus();
+    document.querySelector('.player-dock').classList.add('hidden-ui');
+    press('ArrowDown');
+    const bar = document.activeElement.id;
+    press('ArrowRight');
+    onTimeUpdate();
+    const preview = [video.currentTime, document.querySelector('#p-seek-tip').textContent,
+      document.querySelector('#p-time').textContent.split(' / ')[0],
+      Math.round(parseFloat(document.querySelector('#p-seek-progress').style.width) * video.duration / 100)];
+    press('ArrowRight', 'keyup');
+    const after = video.currentTime;
+    press('ArrowLeft');
+    press('ArrowLeft', 'keyup');
+    const back = video.currentTime;
+    press('ArrowDown');
+    const play = document.activeElement.id;
+    press('ArrowUp');
+
+    // La vista nativa può restituire ancora il tempo precedente al secondo tocco.
+    const jumps = [];
+    state.player.mediaAdapter = {
+      duration: 120, paused: true, get currentTime() { return 50; },
+      set currentTime(value) { jumps.push(value); },
+    };
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+      press(key);
+      press(key, 'keyup');
+      onTimeUpdate();
+    }
+    return { bar, preview, after, back, paused: video.paused, play, jumps };
+  });
+  assert.deepEqual(result, { bar: 'p-seek', preview: [10, '0:20', '0:20', 20], after: 20,
+    back: 10, paused: true, play: 'p-play', jumps: [60, 70, 60] });
+  console.log('Barra TV, anteprima in pausa, salti in entrambe le direzioni e tocchi rapidi verificati.');
 }
 
 app.whenReady().then(verify).then(() => app.exit(0), error => {

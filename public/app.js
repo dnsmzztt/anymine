@@ -1766,9 +1766,14 @@ function onTimeUpdate() {
   const t = video.currentTime;
   if (!video.seeking) p.lastPlayedTime = t;
 
+  const preview = p.seekPreview;
+  if (preview?.committed && (preview.media !== video || Math.abs(t - preview.target) < 2)) {
+    clearTimeout(preview.timer);
+    p.seekPreview = null;
+  }
   updateSeekUI();
-  $('#p-time').textContent = `${fmtTime(t)} / ${fmtTime(video.duration)}`;
 
+  if (preview && !preview.committed && preview.media === video) return;
   if (!p.catalog || p.item.type === 'tv') updateEpisodeActions(p);
 }
 
@@ -1792,9 +1797,13 @@ function flashCenter(symbol) {
 function updateSeekUI() {
   const video = playbackMedia();
   if (!video || !video.duration || !isFinite(video.duration)) return;
-  const pct = (video.currentTime / video.duration) * 100;
+  // L'anteprima del telecomando riguarda solo i comandi, mai i progressi salvati.
+  const preview = state.player?.seekPreview;
+  const time = preview?.media === video ? preview.target : video.currentTime;
+  const pct = (time / video.duration) * 100;
+  $('#p-time').textContent = `${fmtTime(time)} / ${fmtTime(video.duration)}`;
   $('#p-seek').setAttribute('aria-valuenow', Math.round(pct));
-  $('#p-seek').setAttribute('aria-valuetext', fmtTime(video.currentTime) + ' di ' + fmtTime(video.duration));
+  $('#p-seek').setAttribute('aria-valuetext', fmtTime(time) + ' di ' + fmtTime(video.duration));
   $('#p-seek-progress').style.width = pct + '%';
   let buf = 0;
   try {

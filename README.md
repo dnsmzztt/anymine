@@ -151,7 +151,7 @@ Su telefoni e tablet resta la pagina Anime. Su Google TV e Android TV trovi **Ho
 - Le frecce passano da un titolo all’altro e ogni riga ricorda la posizione. **OK** premuto a lungo apre le altre azioni, come **Segna come visto** o **Preferiti**.
 - In **Continua a guardare**, quando rimuovi un titolo la selezione passa al successivo senza tornare in cima. Se rimuovi l’ultimo a destra, passa al precedente. Se svuoti la fila, passa alla sezione successiva disponibile.
 - In **Cerca**, scrivi almeno due caratteri. Dalla prima fila di lettere premi **↑** per entrare nei suggerimenti. Usa **← →** per scorrerli e **OK** per aprire il titolo. **↓** torna all’ultimo tasto. Puoi anche scegliere **Tutti i risultati** o **Tastiera di sistema**.
-- Il video parte a tutto schermo. **OK** mette in pausa, **←** e **→** cambiano posizione con salti più lunghi se tieni premuto, **↓** raggiunge i comandi e **Episodi** apre l’elenco.
+- Il video parte a tutto schermo. **OK** mette in pausa. Premi **↓** per selezionare la barra di avanzamento, poi **←** o **→** per spostarti di 10 secondi. Tieni premuta la freccia per scorrere più velocemente e rilasciala per andare al punto indicato. Un altro **↓** raggiunge i pulsanti, **↑** torna dai pulsanti alla barra ed **Episodi** apre l’elenco.
 - **Indietro** nasconde prima i comandi, poi torna alla scheda e alla Home.
 
 I download continuano anche con lo schermo spento, con una notifica di avanzamento. Con **Cambia cartella** scegli la memoria del dispositivo o una chiavetta o un disco USB collegato. Android dà all'app una cartella propria su ogni disco: i download stanno in `Android/data/it.anymine.app/files/AnyMine-downloads` e vengono cancellati se disinstalli l'app.
