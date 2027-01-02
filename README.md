@@ -130,7 +130,7 @@ ditto -c -k --norsrc --keepParent AnyMine.app "AnyMine-${version}-macOS-arm64.zi
 zip -q -X -r "AnyMine-${version}-Windows-x64.zip" AnyMine -x '*/.DS_Store' '*/._*'
 ```
 
-In alternativa, puoi compilare Windows sul PC e avviare le due build Mac con `gh workflow run build-macos.yml --ref main`. Ogni Mac prova il player, verifica lo ZIP con il programma di aggiornamento e restituisce l’archivio con la sua impronta SHA-256. Usa lo stesso commit per tutte le piattaforme.
+In alternativa, puoi compilare Windows sul PC e avviare le due build Mac con `gh workflow run build-macos.yml --ref main -f runner=macos-26-intel -f commit="$(git rev-parse HEAD)"`. Il Mac selezionato prova il player, crea entrambi gli archivi e li verifica con il programma di aggiornamento. Per provare il player anche su Apple Silicon ripeti il comando con `runner=macos-15` oppure `runner=macos-26`. Usa lo stesso commit per tutte le piattaforme e confronta le impronte SHA-256.
 
 Per una release completa, allega i tre archivi e l’APK Google TV firmato alla stessa release di `dnsmzztt/anymine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
 

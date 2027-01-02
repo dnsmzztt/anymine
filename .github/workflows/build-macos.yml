@@ -1,27 +1,33 @@
 name: Compila e verifica AnyMine per macOS
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac da usare per il collaudo e per entrambi gli archivi
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-15
+          - macos-26
+        required: true
+      commit:
+        description: SHA completo della release (se vuoto usa il commit selezionato)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            arch: arm64
-          - runner: macos-26-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 25
     env:
-      ARCH: ${{ matrix.arch }}
+      RELEASE_SHA: ${{ inputs.commit || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
@@ -29,31 +35,43 @@ jobs:
           package-manager-cache: false
       - name: Controlla commit e architettura
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(node -p process.arch)" = "$ARCH"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          echo "Commit verificato $RELEASE_SHA"
+          uname -m
+          node -p process.arch
       - run: npm ci
       - run: npm test
       - run: npm run build:mac
       - run: npm run test:desktop:layout
       - run: npm run test:desktop:isolation
       - run: npm run test:desktop:player
-      - name: Verifica lo ZIP con il programma di aggiornamento
+      - name: Compila anche per l'altro Mac e verifica entrambi gli ZIP
         run: |
           set -euo pipefail
           export VERSION=$(node -p "require('./package.json').version")
-          export ZIP="AnyMine-$VERSION-macOS-$ARCH.zip"
-          ditto -c -k --norsrc --keepParent dist/AnyMine.app "dist/$ZIP"
-          mkdir "$RUNNER_TEMP/check"
-          node -e "const { ZIP, VERSION, ARCH, RUNNER_TEMP } = process.env; require('./desktop/update-installer').prepareMac('dist/' + ZIP, RUNNER_TEMP + '/check', VERSION, ARCH)"
-          for file in package.json public/app.js public/anymine/app.js public/tv.js public/tv.css source-pools.json desktop/install-mac.sh desktop/update-installer.js; do
-            cmp "$file" "$RUNNER_TEMP/check/AnyMine.app/Contents/Resources/app/$file"
+          native=$(node -p process.arch)
+          ditto -c -k --norsrc --keepParent dist/AnyMine.app "dist/AnyMine-$VERSION-macOS-$native.zip"
+          for arch in arm64 x64; do
+            if [[ "$arch" != "$native" ]]; then npm run "build:mac-$arch"; fi
+            export ARCH="$arch" ZIP="AnyMine-$VERSION-macOS-$arch.zip"
+            mkdir "$RUNNER_TEMP/check-$arch"
+            node -e "const { ZIP, VERSION, ARCH, RUNNER_TEMP } = process.env; require('./desktop/update-installer').prepareMac('dist/' + ZIP, RUNNER_TEMP + '/check-' + ARCH, VERSION, ARCH)"
+            for file in package.json public/app.js public/anymine/app.js public/tv.js public/tv.css source-pools.json desktop/install-mac.sh desktop/update-installer.js; do
+              cmp "$file" "$RUNNER_TEMP/check-$arch/AnyMine.app/Contents/Resources/app/$file"
+            done
+            (cd dist && shasum -a 256 "$ZIP" | tee "$ZIP.sha256")
           done
-          cd dist
-          shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: macOS-${{ matrix.arch }}
+          name: macOS-arm64
           compression-level: 0
           retention-days: 5
           if-no-files-found: error
-          path: dist/AnyMine-*-macOS-${{ matrix.arch }}.zip*
+          path: dist/AnyMine-*-macOS-arm64.zip*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: macOS-x64
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+          path: dist/AnyMine-*-macOS-x64.zip*
