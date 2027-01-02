@@ -130,13 +130,15 @@ ditto -c -k --norsrc --keepParent AnyMine.app "AnyMine-${version}-macOS-arm64.zi
 zip -q -X -r "AnyMine-${version}-Windows-x64.zip" AnyMine -x '*/.DS_Store' '*/._*'
 ```
 
+In alternativa, puoi compilare Windows sul PC e avviare le due build Mac con `gh workflow run build-macos.yml --ref main`. Ogni Mac prova il player, verifica lo ZIP con il programma di aggiornamento e restituisce l’archivio con la sua impronta SHA-256. Usa lo stesso commit per tutte le piattaforme.
+
 Per una release completa, allega i tre archivi e l’APK Google TV firmato alla stessa release di `dnsmzztt/anymine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
 
 Per una correzione solo TV, pubblica con `--latest=false` e aggiorna il link all’APK qui sotto. Tutte le app consultano la stessa release **Latest**, che deve mantenere i pacchetti per Windows e macOS. Le release solo TV si installano manualmente.
 
 ## Android e Google TV
 
-Per Google TV e Android TV scarica [AnyMine 1.2.10 per Google TV](https://github.com/dnsmzztt/anymine/releases/download/v1.2.10/AnyMine-1.2.10-GoogleTV.apk). Questa correzione solo TV si installa manualmente sopra la **1.2.9 pubblica**. Lascia installata la versione precedente e scegli **Aggiorna** quando Android lo propone per conservare i tuoi dati.
+Per Google TV e Android TV scarica [AnyMine 1.2.11 per Google TV](https://github.com/dnsmzztt/anymine/releases/download/v1.2.11/AnyMine-1.2.11-GoogleTV.apk). Se usi già la 1.2.9 o la 1.2.10 pubblica, puoi aggiornare direttamente dall’app. Lascia installata la versione precedente e scegli **Aggiorna** quando Android lo propone per conservare i tuoi dati.
 
 L’edizione TV pubblica (`it.anymine.googletv`) si installa separatamente dalla 0.7.1 e dalla copia di prova (`it.anymine.tv`). Preferiti, progressi, download e abbinamenti restano nella copia precedente. Conservala se ti servono quei dati. Il pulsante di aggiornamento cerca l’APK Google TV nelle release complete e verifica versione e firma.
 
